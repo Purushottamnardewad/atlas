@@ -5,14 +5,23 @@ import typer
 
 from atlas import __version__
 from atlas.db import connect, migrate
+from atlas.eval import benchmark as bench
+from atlas.eval import mine, report
+from atlas.eval.runner import Run, load_symbols, run_benchmark
 from atlas.graph import queries
 from atlas.indexing import IndexReport, index_repo
 from atlas.indexing.discover import NotAGitRepo
 from atlas.indexing.indexer import RepoNameTaken
+from atlas.retrieval import load_documents, registry
+from atlas.retrieval.documents import StaleIndex
 
 app = typer.Typer(help="Atlas: codebase intelligence for large repositories.", no_args_is_help=True)
 db_app = typer.Typer(help="Database housekeeping.", no_args_is_help=True)
 app.add_typer(db_app, name="db")
+eval_app = typer.Typer(
+    help="Benchmarks: check them, run retrievers against them.", no_args_is_help=True
+)
+app.add_typer(eval_app, name="eval")
 
 _REPO = typer.Option(None, "--repo", "-r", help="Repo name. Not needed when only one is indexed.")
 
@@ -188,3 +197,150 @@ def _show_neighbours(symbol: str, repo: str | None, incoming: bool) -> None:
     typer.echo("called from:" if incoming else "calls:")
     for n in neighbours:
         typer.echo(f"  {n.confidence:<6} {n.symbol.qualified_name}  {n.path}:{n.line}")
+
+
+_BENCHMARK = typer.Argument(..., help="Benchmark folder, e.g. benchmarks/django-5.1")
+
+
+def _open_benchmark(conn: psycopg.Connection, directory: Path, repo: str | None):
+    """Load a benchmark and find the repo it belongs to, or exit with the reason."""
+    try:
+        loaded = bench.load_benchmark(directory)
+        repo_id = bench.find_repo(conn, loaded, repo)
+    except bench.BenchmarkError as exc:
+        raise _fail(str(exc)) from exc
+    gold, problems = bench.resolve_gold(conn, repo_id, loaded)
+    return loaded, repo_id, gold, problems
+
+
+@eval_app.command("check")
+def eval_check(directory: Path = _BENCHMARK, repo: str = _REPO) -> None:
+    """Make sure every gold answer exists and no question gives its answer away."""
+    with _connect() as conn:
+        loaded, _, _, problems = _open_benchmark(conn, directory, repo)
+    for question in loaded.questions:
+        for name in bench.leaked_names(question) if question.track == "curated" else []:
+            problems.append(f"{question.id}: the question spells out {name.rsplit('.', 1)[-1]}")
+
+    for track in loaded.tracks:
+        questions = loaded.in_track(track.name)
+        overlap = sum(bench.name_overlap(q) for q in questions) / max(len(questions), 1)
+        golds = sum(len(q.gold) for q in questions)
+        typer.echo(
+            f"{track.name:<10} {len(questions):>3} questions, {golds} gold symbols, "
+            f"{overlap:.0%} of answer-name words appear in the question"
+        )
+    if problems:
+        for problem in problems:
+            typer.secho(problem, fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    typer.echo("ok")
+
+
+@eval_app.command("run")
+def eval_run(
+    directory: Path = _BENCHMARK,
+    retriever: list[str] = typer.Option(
+        None, "--retriever", "-R", help="Which to run. Repeatable. Default: all of them."
+    ),
+    track: str = typer.Option(None, "--track", "-t", help="Only this track."),
+    repo: str = _REPO,
+    save: bool = typer.Option(True, help="Write per-question results next to the benchmark."),
+    markdown: bool = typer.Option(False, "--markdown", help="Print tables as markdown."),
+) -> None:
+    """Score retrievers on a benchmark."""
+    wanted = retriever or sorted(registry.RETRIEVERS)
+    with _connect() as conn:
+        loaded, repo_id, gold, problems = _open_benchmark(conn, directory, repo)
+        if problems:
+            for problem in problems:
+                typer.secho(problem, fg=typer.colors.RED, err=True)
+            raise typer.Exit(1)
+        try:
+            documents = load_documents(conn, repo_id)
+        except StaleIndex as exc:
+            raise _fail(str(exc)) from exc
+        symbols_by_id = load_symbols(conn, repo_id)
+
+    runs = []
+    for name in wanted:
+        try:
+            built = registry.build(name, documents)
+        except ValueError as exc:
+            raise _fail(str(exc)) from exc
+        runs.append(run_benchmark(loaded, gold, built, symbols_by_id, track))
+        if save:
+            runs[-1].save(directory / "results" / f"{name}.json")
+
+    table = report.markdown_table if markdown else report.text_table
+    typer.echo(f"{loaded.name} at {loaded.commit[:10]}, {len(documents)} symbols searched")
+    for chosen in [track] if track else [t.name for t in loaded.tracks]:
+        count = len(loaded.in_track(chosen))
+        for level, title in (("symbol", "right symbol"), ("file", "right file")):
+            typer.echo(f"\n{chosen} ({count} questions), {title}. mean [95% interval]")
+            typer.echo(table(runs, level, chosen))
+    typer.echo("")
+    for done in runs:
+        typer.echo(f"{done.retriever}: {done.seconds_per_query * 1000:.0f} ms per question")
+
+
+@eval_app.command("compare")
+def eval_compare(
+    directory: Path = _BENCHMARK,
+    base: str = typer.Argument(..., help="Retriever to compare against."),
+    other: str = typer.Argument(..., help="Retriever that is supposed to be better."),
+) -> None:
+    """Paired difference between two saved runs, per track."""
+    try:
+        loaded = bench.load_benchmark(directory)
+    except bench.BenchmarkError as exc:
+        raise _fail(str(exc)) from exc
+    runs = []
+    for name in (base, other):
+        path = directory / "results" / f"{name}.json"
+        if not path.is_file():
+            raise _fail(f"no saved run for {name!r}, run `atlas eval run` first")
+        runs.append(Run.load(path))
+    for track in loaded.tracks:
+        typer.echo(f"{track.name}: {other} minus {base}, mean [95% interval]")
+        typer.echo(report.comparison(runs[0], runs[1], track.name))
+
+
+@eval_app.command("sheet")
+def eval_sheet(directory: Path = _BENCHMARK, repo: str = _REPO) -> None:
+    """Write QUESTIONS.md: each question with a link to its gold answer."""
+    with _connect() as conn:
+        loaded, _, gold, problems = _open_benchmark(conn, directory, repo)
+    if problems:
+        raise _fail("\n".join(problems))
+    target = directory / "QUESTIONS.md"
+    target.write_text(report.question_sheet(loaded, gold))
+    typer.echo(f"wrote {target}")
+
+
+@eval_app.command("mine")
+def eval_mine(
+    directory: Path = _BENCHMARK,
+    until: str = typer.Option(..., help="Branch or commit to read fixes up to."),
+    since: str = typer.Option(None, help="Start point. Default: the benchmark's commit."),
+    track: str = typer.Option("commits", help="Track whose file gets written."),
+    repo: str = _REPO,
+) -> None:
+    """Build a track from fix commits made after the benchmark's commit.
+
+    The history has to be available locally first, for a shallow clone:
+    git fetch --shallow-exclude=<tag> origin <branch>
+    """
+    with _connect() as conn:
+        loaded, repo_id, _, _ = _open_benchmark(conn, directory, repo)
+        target = next((t for t in loaded.tracks if t.name == track), None)
+        if target is None:
+            raise _fail(f"benchmark.toml has no track called {track!r}")
+        try:
+            questions, stats = mine.mine_commits(conn, repo_id, since or loaded.commit, until)
+        except mine.MiningError as exc:
+            raise _fail(str(exc)) from exc
+    mine.write_jsonl(directory / target.file, questions)
+    for reason, count in stats.items():
+        typer.echo(f"{count:>5}  {reason}")
+    typer.echo(f"wrote {len(questions)} questions to {directory / target.file}")
