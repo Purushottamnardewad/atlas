@@ -34,7 +34,7 @@ Work in progress. Python repositories first, TypeScript after.
 
 - [x] Project setup, Postgres + pgvector, migrations, CI
 - [x] Python parsing and symbol graph
-- [ ] Eval harness and baselines
+- [x] Eval harness and baselines
 - [ ] Chunking, embeddings, hybrid retrieval
 - [ ] Impact analysis
 - [ ] Grounded answers with verified citations
@@ -131,6 +131,102 @@ with the impact-analysis work, where they can be measured.
 That is precision on one well-typed library. It says nothing about recall yet, which is
 what the eval harness is for.
 
+## Benchmark
+
+Everything retrieval-related gets measured on [benchmarks/django-5.1](benchmarks/django-5.1),
+which is pinned to the Django 5.1 release commit. Two sets of questions:
+
+- **curated** (126): "where is X done" questions worded without the name of the function
+  that answers them, so plain text search doesn't win by construction. `atlas eval check`
+  refuses a question that spells out its own answer.
+- **commits** (183): subjects of ticket-fixing commits made between Django 5.1 and 5.2,
+  for example *"Fixed RecursionError when stacking FilteredRelation joins."* The gold
+  answer is whatever functions that commit changed, limited to ones that already existed
+  in 5.1. Nobody working on Atlas wrote these, which is the point.
+
+Every question and a link to its gold answer is in
+[QUESTIONS.md](benchmarks/django-5.1/QUESTIONS.md).
+
+### Scoring
+
+Each retriever returns a ranked list of symbols out of the 41,763 in the repo.
+
+- **Right symbol** is strict: the result has to be the gold function itself. A method of
+  a gold class or the class around a gold method does not count.
+- **Right file** is the same ranking with repeated files removed.
+- `hit@k` is the share of questions with a gold answer in the top k, `mrr` is the mean
+  of 1/rank of the first one (0 below rank 10).
+- Brackets are 95% bootstrap intervals over questions. With 126 and 183 questions they
+  are wide, and differences inside them should not be read as wins.
+
+### Baselines
+
+`grep` ranks symbols by how many of the question's keywords they contain. `bm25` is
+Okapi BM25 over the raw text of each symbol, with plain word tokens.
+
+Curated, right symbol:
+
+| Retriever | hit@1 | hit@5 | hit@10 | mrr |
+|---|---|---|---|---|
+| grep | 0.06 [0.02, 0.11] | 0.21 [0.14, 0.29] | 0.29 [0.21, 0.37] | 0.12 [0.08, 0.17] |
+| bm25 | 0.07 [0.03, 0.12] | 0.15 [0.09, 0.21] | 0.25 [0.18, 0.33] | 0.12 [0.07, 0.17] |
+
+Curated, right file:
+
+| Retriever | hit@1 | hit@5 | hit@10 | mrr |
+|---|---|---|---|---|
+| grep | 0.15 [0.10, 0.21] | 0.47 [0.38, 0.56] | 0.63 [0.54, 0.71] | 0.29 [0.23, 0.36] |
+| bm25 | 0.23 [0.16, 0.30] | 0.56 [0.47, 0.63] | 0.70 [0.61, 0.78] | 0.37 [0.30, 0.43] |
+
+Commits, right symbol:
+
+| Retriever | hit@1 | hit@5 | hit@10 | mrr |
+|---|---|---|---|---|
+| grep | 0.09 [0.05, 0.14] | 0.26 [0.20, 0.32] | 0.33 [0.27, 0.40] | 0.17 [0.12, 0.21] |
+| bm25 | 0.09 [0.05, 0.13] | 0.19 [0.14, 0.25] | 0.26 [0.20, 0.33] | 0.13 [0.09, 0.17] |
+
+Commits, right file:
+
+| Retriever | hit@1 | hit@5 | hit@10 | mrr |
+|---|---|---|---|---|
+| grep | 0.16 [0.11, 0.21] | 0.46 [0.39, 0.53] | 0.61 [0.53, 0.67] | 0.29 [0.24, 0.34] |
+| bm25 | 0.18 [0.13, 0.23] | 0.51 [0.44, 0.58] | 0.64 [0.57, 0.70] | 0.31 [0.26, 0.37] |
+
+What these say:
+
+- Both get you to the right file about two times in three, and to the right function
+  about one time in four. Finding the function is the hard part.
+- BM25 is not better than grep at finding the function. It treats `get_host` as one
+  word, so a question about the "host" never matches it, while grep's substring match
+  does. That is the case for splitting identifiers.
+- On the curated questions, test code takes 41% (grep) to 61% (bm25) of the top-10
+  slots. Tests mention the same words as the code they test, usually more often.
+- For 180 of the 309 questions neither baseline has the right function in its top 10.
+
+### Running it
+
+```bash
+git clone --depth 1 --branch 5.1 https://github.com/django/django
+uv run atlas index django
+uv run atlas eval check benchmarks/django-5.1      # gold answers exist, nothing leaks
+uv run atlas eval run benchmarks/django-5.1        # scores every retriever
+uv run atlas eval compare benchmarks/django-5.1 grep bm25
+```
+
+`eval run` refuses to score against a repo that isn't at the pinned commit, since the
+gold answers are only valid there. Per-question results are saved under
+[benchmarks/django-5.1/results](benchmarks/django-5.1/results). `eval compare` gives the
+paired difference between two runs, which is the number to look at before claiming one
+retriever beats another.
+
+### Limits
+
+- One codebase. Django is large and well documented; numbers will differ elsewhere.
+- Commit subjects name the thing they fix more often than a newcomer would (29% of the
+  words in the gold names appear in the question, against 19% for curated).
+- A commit's gold answer is every function it touched, including the odd incidental one.
+  That lowers scores for everything equally, so comparisons still hold.
+
 ## Layout
 
 ```
@@ -146,9 +242,19 @@ src/atlas/
   indexing/
     discover.py       file listing, content hashes, module names
     indexer.py        parse changed files, store, rebuild edges
+  retrieval/
+    documents.py      the text each symbol is searched by
+    grep.py, bm25.py  baselines
+  eval/
+    benchmark.py      loading questions, resolving gold answers
+    metrics.py        hit@k, mrr, bootstrap intervals
+    runner.py         run a retriever, score it, save the run
+    mine.py           questions from fix commits
   db/
     migrate.py        small SQL migration runner
     migrations/       numbered .sql files
+benchmarks/
+  django-5.1/         questions, gold answers, saved baseline runs
 tests/
 ```
 

@@ -1,4 +1,4 @@
-.PHONY: install up down migrate test lint fmt
+.PHONY: install up down migrate test lint fmt bench
 
 install:
 	uv sync
@@ -22,3 +22,8 @@ lint:
 fmt:
 	uv run ruff check --fix .
 	uv run ruff format .
+
+# needs django 5.1 indexed first, see the README
+bench:
+	uv run atlas eval check benchmarks/django-5.1
+	uv run atlas eval run benchmarks/django-5.1
