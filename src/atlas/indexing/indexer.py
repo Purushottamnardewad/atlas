@@ -1,0 +1,290 @@
+"""Index a repository into Postgres.
+
+Two phases, on purpose:
+
+1. Parse. Per file, and skipped when the content hash hasn't changed since the
+   last run. This is where the time goes on a first index.
+2. Resolve. Rebuilds every edge from what is stored. It has to look at the
+   whole repo anyway (renaming a function in one file changes what calls in
+   other files resolve to), and it is quick next to parsing.
+
+Everything happens in one transaction, so a run that dies halfway leaves the
+previous index as it was.
+"""
+
+import os
+import time
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import psycopg
+
+from atlas.graph.resolver import FileRow, ImportRow, RefRow, Resolution, Resolver, SymbolRow
+from atlas.indexing.discover import SourceFile, blob_sha, discover, head_commit
+from atlas.parsing import ParsedFile, parse_python
+
+PARSERS = {"python": parse_python}
+
+# below this, starting worker processes costs more than it saves
+_PARALLEL_THRESHOLD = 300
+
+
+class RepoNameTaken(Exception):
+    pass
+
+
+@dataclass(slots=True)
+class IndexReport:
+    repo: str
+    files_seen: int = 0
+    files_parsed: int = 0
+    files_unchanged: int = 0
+    files_removed: int = 0
+    files_with_errors: int = 0
+    symbols: int = 0
+    # "calls.high" -> count, straight from the edges table
+    edges: Counter = field(default_factory=Counter)
+    # how every reference ended up, including the ones that produced no edge.
+    # empty when nothing changed and resolution was skipped
+    outcomes: Counter = field(default_factory=Counter)
+    seconds: float = 0.0
+
+
+def index_repo(
+    conn: psycopg.Connection,
+    root: Path | str,
+    name: str | None = None,
+    jobs: int | None = None,
+) -> IndexReport:
+    root = Path(root).resolve()
+    started = time.perf_counter()
+    sources = discover(root)
+    hashes = {s.path: blob_sha((root / s.path).read_bytes()) for s in sources}
+
+    with conn.transaction():
+        repo_id, repo_name = _upsert_repo(conn, root, name)
+        report = IndexReport(repo=repo_name, files_seen=len(sources))
+
+        known = {
+            path: (file_id, sha, module)
+            for file_id, path, sha, module in conn.execute(
+                "select id, path, blob_sha, module from files where repo_id = %s", (repo_id,)
+            )
+        }
+        # the module name is part of the check: adding an __init__.py renames
+        # every module under that folder without touching their content
+        changed = [
+            s
+            for s in sources
+            if s.path not in known or known[s.path][1:] != (hashes[s.path], s.module)
+        ]
+        removed = set(known) - set(hashes)
+        stale = [known[p][0] for p in removed] + [
+            known[s.path][0] for s in changed if s.path in known
+        ]
+        if stale:
+            conn.execute("delete from files where id = any(%s)", (stale,))
+
+        parsed = _parse_all(root, changed, jobs)
+        _store(conn, repo_id, changed, parsed)
+
+        report.files_parsed = len(changed)
+        report.files_unchanged = len(sources) - len(changed)
+        report.files_removed = len(removed)
+
+        if changed or removed:
+            report.outcomes = _rebuild_edges(conn, repo_id).outcomes
+
+        conn.execute(
+            "update repos set head_commit = %s, indexed_at = now() where id = %s",
+            (head_commit(root), repo_id),
+        )
+        _fill_totals(conn, repo_id, report)
+
+    report.seconds = time.perf_counter() - started
+    return report
+
+
+def _upsert_repo(conn: psycopg.Connection, root: Path, name: str | None) -> tuple[int, str]:
+    row = conn.execute("select id, name from repos where root_path = %s", (str(root),)).fetchone()
+    wanted = name or (row[1] if row else root.name)
+    clash = conn.execute(
+        "select root_path from repos where name = %s and root_path <> %s", (wanted, str(root))
+    ).fetchone()
+    if clash:
+        raise RepoNameTaken(
+            f"a repo called {wanted!r} is already indexed from {clash[0]}, "
+            "pass --name to call this one something else"
+        )
+    if row:
+        if wanted != row[1]:
+            conn.execute("update repos set name = %s where id = %s", (wanted, row[0]))
+        return row[0], wanted
+    new = conn.execute(
+        "insert into repos (name, root_path) values (%s, %s) returning id", (wanted, str(root))
+    ).fetchone()
+    return new[0], wanted
+
+
+def _parse_one(job: tuple[str, SourceFile]) -> tuple[ParsedFile, str]:
+    root, source = job
+    data = Path(root, source.path).read_bytes()
+    parsed = PARSERS[source.language](data, source.module, source.is_package)
+    # hash what was actually parsed, the file may have been saved again since
+    return parsed, blob_sha(data)
+
+
+def _parse_all(
+    root: Path, sources: list[SourceFile], jobs: int | None
+) -> list[tuple[ParsedFile, str]]:
+    work = [(str(root), s) for s in sources]
+    if jobs is None:
+        jobs = min(os.cpu_count() or 1, 8) if len(work) >= _PARALLEL_THRESHOLD else 1
+    if jobs <= 1 or len(work) < 2:
+        return [_parse_one(job) for job in work]
+    with ProcessPoolExecutor(max_workers=jobs) as pool:
+        return list(pool.map(_parse_one, work, chunksize=32))
+
+
+def _next_ids(conn: psycopg.Connection, table: str, count: int) -> list[int]:
+    if count == 0:
+        return []
+    rows = conn.execute(
+        "select nextval(pg_get_serial_sequence(%s, 'id')) from generate_series(1, %s)",
+        (table, count),
+    )
+    return [row[0] for row in rows]
+
+
+def _store(
+    conn: psycopg.Connection,
+    repo_id: int,
+    sources: list[SourceFile],
+    parsed: list[tuple[ParsedFile, str]],
+) -> None:
+    if not sources:
+        return
+    # ids are handed out up front so parents and scopes can be written in the
+    # same COPY as the rows that point at them
+    file_ids = _next_ids(conn, "files", len(sources))
+    symbol_ids = iter(_next_ids(conn, "symbols", sum(len(p.symbols) for p, _ in parsed)))
+
+    file_rows, symbol_rows, import_rows, ref_rows = [], [], [], []
+    for file_id, source, (result, sha) in zip(file_ids, sources, parsed, strict=True):
+        file_rows.append(
+            (
+                file_id,
+                repo_id,
+                source.path,
+                source.language,
+                source.module,
+                sha,
+                result.line_count,
+                result.has_errors,
+            )
+        )
+        ids = [next(symbol_ids) for _ in result.symbols]
+        for symbol_id, s in zip(ids, result.symbols, strict=True):
+            symbol_rows.append(
+                (
+                    symbol_id,
+                    repo_id,
+                    file_id,
+                    ids[s.parent] if s.parent is not None else None,
+                    s.kind,
+                    s.name,
+                    s.qualified_name,
+                    s.start_line,
+                    s.end_line,
+                    s.signature,
+                    s.docstring,
+                )
+            )
+        for i in result.imports:
+            import_rows.append(
+                (repo_id, file_id, ids[i.scope], i.module, i.name, i.alias, i.is_star, i.line)
+            )
+        for r in result.refs:
+            ref_rows.append(
+                (repo_id, file_id, ids[r.scope], r.kind, r.expr, r.receiver_type, r.line)
+            )
+
+    _copy(
+        conn,
+        "files (id, repo_id, path, language, module, blob_sha, line_count, has_errors)",
+        file_rows,
+    )
+    _copy(
+        conn,
+        "symbols (id, repo_id, file_id, parent_id, kind, name, qualified_name,"
+        " start_line, end_line, signature, docstring)",
+        symbol_rows,
+    )
+    _copy(
+        conn,
+        "imports (repo_id, file_id, scope_id, module, name, alias, is_star, line)",
+        import_rows,
+    )
+    _copy(conn, "refs (repo_id, file_id, scope_id, kind, expr, receiver_type, line)", ref_rows)
+
+
+def _copy(conn: psycopg.Connection, target: str, rows: list[tuple]) -> None:
+    if not rows:
+        return
+    with conn.cursor() as cur, cur.copy(f"copy {target} from stdin") as copy:
+        for row in rows:
+            copy.write_row(row)
+
+
+def _rebuild_edges(conn: psycopg.Connection, repo_id: int) -> Resolution:
+    def rows(query: str) -> list[tuple]:
+        return conn.execute(query, (repo_id,)).fetchall()
+
+    resolution = Resolver(
+        files=[FileRow(*r) for r in rows("select id, path, module from files where repo_id = %s")],
+        symbols=[
+            SymbolRow(*r)
+            for r in rows(
+                "select id, file_id, parent_id, kind, name, qualified_name"
+                " from symbols where repo_id = %s order by id"
+            )
+        ],
+        imports=[
+            ImportRow(*r)
+            for r in rows(
+                "select scope_id, module, name, alias, is_star, line"
+                " from imports where repo_id = %s order by id"
+            )
+        ],
+        refs=[
+            RefRow(*r)
+            for r in rows(
+                "select scope_id, kind, expr, receiver_type, line"
+                " from refs where repo_id = %s order by id"
+            )
+        ],
+    ).run()
+
+    conn.execute("delete from edges where repo_id = %s", (repo_id,))
+    _copy(
+        conn,
+        "edges (repo_id, kind, src_id, dst_id, line, confidence)",
+        [(repo_id, e.kind, e.src_id, e.dst_id, e.line, e.confidence) for e in resolution.edges],
+    )
+    return resolution
+
+
+def _fill_totals(conn: psycopg.Connection, repo_id: int, report: IndexReport) -> None:
+    report.symbols = conn.execute(
+        "select count(*) from symbols where repo_id = %s", (repo_id,)
+    ).fetchone()[0]
+    report.files_with_errors = conn.execute(
+        "select count(*) from files where repo_id = %s and has_errors", (repo_id,)
+    ).fetchone()[0]
+    for kind, confidence, count in conn.execute(
+        "select kind, confidence, count(*) from edges where repo_id = %s group by 1, 2",
+        (repo_id,),
+    ):
+        report.edges[f"{kind}.{confidence}"] = count
