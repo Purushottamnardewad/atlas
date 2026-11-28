@@ -19,6 +19,8 @@ from pathlib import Path
 
 import psycopg
 
+from atlas.retrieval.text import identifier_parts as name_parts
+
 
 class BenchmarkError(Exception):
     pass
@@ -161,14 +163,6 @@ def resolve_gold(
             symbols.extend(found.get(name, []))
         gold[question.id] = symbols
     return gold, problems
-
-
-_CAMEL = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|\d+")
-
-
-def name_parts(identifier: str) -> list[str]:
-    """parse_config -> [parse, config], HttpRequest -> [http, request]."""
-    return [part.lower() for chunk in identifier.split("_") for part in _CAMEL.findall(chunk)]
 
 
 def leaked_names(question: Question) -> list[str]:

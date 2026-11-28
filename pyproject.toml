@@ -6,8 +6,10 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 dependencies = [
+    "httpx>=0.29.0",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.6",
+    "snowballstemmer>=3.1.1",
     "tree-sitter>=0.27.0",
     "tree-sitter-python>=0.25.0",
     "typer>=0.15",
@@ -15,6 +17,11 @@ dependencies = [
 
 [project.scripts]
 atlas = "atlas.cli:app"
+
+[project.optional-dependencies]
+local = [
+    "sentence-transformers>=6.3.0",
+]
 
 [build-system]
 requires = ["hatchling"]
