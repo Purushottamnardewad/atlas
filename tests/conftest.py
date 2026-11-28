@@ -6,6 +6,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from atlas.config import get_settings
+from atlas.db import migrate
 
 TEST_DB = "atlas_test"
 
@@ -32,3 +33,20 @@ def test_db_url() -> str:
 def conn(test_db_url: str):
     with psycopg.connect(test_db_url, autocommit=True) as connection:
         yield connection
+
+
+@pytest.fixture
+def db(conn):
+    """A migrated database with nothing indexed in it."""
+    migrate.apply_pending(conn)
+    conn.execute("truncate repos cascade")
+    return conn
+
+
+@pytest.fixture
+def cli_db(db, test_db_url, monkeypatch):
+    """Point the CLI at the test database."""
+    monkeypatch.setenv("ATLAS_DATABASE_URL", test_db_url)
+    get_settings.cache_clear()
+    yield db
+    get_settings.cache_clear()

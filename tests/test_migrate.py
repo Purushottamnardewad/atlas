@@ -68,7 +68,10 @@ def test_pgvector_is_usable_after_migrating(conn):
 def test_failed_migration_leaves_nothing_behind(conn, tmp_path):
     _write(tmp_path, "0001_ok.sql", "create table mig_ok (id int);")
     _write(tmp_path, "0002_broken.sql", "create table mig_half (id int); select nope from nowhere;")
-    conn.execute("drop table if exists schema_migrations, mig_ok, mig_half")
+    # its own schema, so these fake migrations don't get mixed up with the real ones
+    conn.execute("drop schema if exists scratch cascade")
+    conn.execute("create schema scratch")
+    conn.execute("set search_path to scratch")
 
     with pytest.raises(Exception, match="nowhere"):
         migrate.apply_pending(conn, tmp_path)
@@ -77,6 +80,6 @@ def test_failed_migration_leaves_nothing_behind(conn, tmp_path):
     assert migrate.applied_versions(conn) == {1}
     tables = {
         row[0]
-        for row in conn.execute("select tablename from pg_tables where tablename like 'mig_%'")
+        for row in conn.execute("select tablename from pg_tables where schemaname = 'scratch'")
     }
-    assert tables == {"mig_ok"}
+    assert tables == {"schema_migrations", "mig_ok"}
