@@ -124,6 +124,55 @@ def test_reindexing_a_changed_file_leaves_only_its_chunks_to_embed(shop):
 
 
 @pytest.mark.db
+def test_reindexing_keeps_vectors_of_chunks_whose_text_is_unchanged(shop):
+    conn, repo_id, root = shop
+    embedder = HashingEmbedder(64)
+    embedding_store.embed_repo(conn, repo_id, embedder)
+    before = dict(
+        conn.execute(
+            "select c.content_hash, e.embedding::text from embeddings e"
+            " join chunks c on c.id = e.chunk_id"
+        ).fetchall()
+    )
+
+    # one function changes, the other two chunks of the file stay word for word
+    payments = root / "shop/payments.py"
+    payments.write_text(payments.read_text().replace("payment.attempts += 1", "payment.tries += 1"))
+    report = index_repo(conn, root)
+
+    assert report.files_parsed == 1
+    assert report.embeddings_kept == 3
+    assert embedding_store.pending(conn, repo_id, embedder.name) == 1
+    after = dict(
+        conn.execute(
+            "select c.content_hash, e.embedding::text from embeddings e"
+            " join chunks c on c.id = e.chunk_id"
+        ).fetchall()
+    )
+    assert after.items() <= before.items()
+
+
+@pytest.mark.db
+def test_content_hash_is_the_one_the_migration_backfills(shop):
+    conn, _, _ = shop
+
+    # 0004 computes the hash in sql for chunks that existed before the column
+    # did. if this ever disagrees with python, upgraded repos lose their vectors
+    mismatched = conn.execute(
+        """
+        select count(*) from chunks c
+        join symbols s on s.id = c.symbol_id join files f on f.id = c.file_id
+        where c.content_hash <> md5(
+            f.path || E'\n' || s.kind || ' ' || s.qualified_name || E'\n\n' || c.text
+        )
+        """
+    ).fetchone()[0]
+
+    assert conn.execute("select count(*) from chunks").fetchone()[0] > 0
+    assert mismatched == 0
+
+
+@pytest.mark.db
 def test_vector_search_finds_the_closest_symbol(shop):
     conn, repo_id, _ = shop
     embedder = HashingEmbedder()

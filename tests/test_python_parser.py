@@ -292,7 +292,8 @@ def test_call_shapes():
         ("pkg.mod.run", "setup", None),
         ("pkg.mod.run", "helpers.util.go", None),
         ("pkg.mod.run", "make", None),
-        ("pkg.mod.run", "?.then", None),
+        # a call in the middle of a chain is kept, written with ()
+        ("pkg.mod.run", "make().then", None),
         ("pkg.mod.run", "make", None),
         ("pkg.mod.run", "?.start", None),
     ]
@@ -609,4 +610,255 @@ def test_base_classes():
         ("pkg.mod.Thing", "Base", None),
         ("pkg.mod.Thing", "mixins.Loud", None),
         ("pkg.mod.Thing", "Generic", None),
+    ]
+
+
+# -- uses: names that are read without being called ------------------------
+
+
+def uses(parsed):
+    return calls(parsed, "use")
+
+
+def test_annotations_and_callbacks_are_uses():
+    parsed = parse(
+        """
+        from models import Client, Response
+
+        def fetch(client: Client, retries: int = DEFAULT) -> Response:
+            return run(on_done, client)
+        """
+    )
+
+    assert uses(parsed) == [
+        # the signature is read where the function is defined
+        ("pkg.mod.fetch", "Client", None),
+        ("pkg.mod.fetch", "DEFAULT", None),
+        ("pkg.mod.fetch", "Response", None),
+        # passed along, not called
+        ("pkg.mod.fetch", "on_done", None),
+    ]
+
+
+def test_builtins_are_not_recorded_unless_the_file_redefines_them():
+    parsed = parse(
+        """
+        def one(x: int) -> str:
+            return isinstance(x, ValueError)
+
+        def filter(items):
+            pass
+
+        def two():
+            return apply(filter)
+        """
+    )
+
+    assert uses(parsed) == [("pkg.mod.two", "filter", None)]
+
+
+def test_attribute_reads_depend_on_what_the_receiver_is():
+    parsed = parse(
+        """
+        import settings
+
+        class View:
+            def render(self, response: Response, other):
+                self.template
+                response.url
+                other.url
+                settings.DEBUG
+                self
+        """
+    )
+
+    assert uses(parsed) == [
+        ("pkg.mod.View.render", "Response", None),
+        ("pkg.mod.View.render", "self.template", None),
+        ("pkg.mod.View.render", "response.url", "Response"),
+        # `other` has no type, so nothing can be said about other.url
+        ("pkg.mod.View.render", "settings.DEBUG", None),
+    ]
+
+
+def test_plain_names_being_written_are_not_uses():
+    parsed = parse(
+        """
+        def run(items):
+            total = 0
+            self.count = total
+            holder.value.inner = total
+            for item in items:
+                pass
+            with open(path) as handle:
+                pass
+            call(keyword=total)
+        """
+    )
+
+    # total, item and handle are just variables. attributes are different: a
+    # store to obj.attr may be running a property setter, so it is kept
+    assert uses(parsed) == [
+        ("pkg.mod.run", "self.count", None),
+        ("pkg.mod.run", "holder.value.inner", None),
+        ("pkg.mod.run", "holder.value", None),
+        ("pkg.mod.run", "path", None),
+    ]
+
+
+def test_a_name_is_recorded_once_per_symbol():
+    parsed = parse(
+        """
+        def run():
+            a = Config
+            b = Config
+            return Config
+        """
+    )
+
+    assert uses(parsed) == [("pkg.mod.run", "Config", None)]
+
+
+def test_string_annotation_is_a_use():
+    parsed = parse(
+        """
+        def run(client: "Client") -> "Optional[Client]":
+            pass
+        """
+    )
+
+    assert ("pkg.mod.run", "Client", None) in uses(parsed)
+
+
+def test_uses_in_decorators_and_bases():
+    parsed = parse(
+        """
+        @register(handler=on_event)
+        class Thing(Base[Model], metaclass=Meta):
+            pass
+        """
+    )
+
+    assert uses(parsed) == [
+        ("pkg.mod.Thing", "on_event", None),
+        ("pkg.mod.Thing", "Model", None),
+        ("pkg.mod.Thing", "Meta", None),
+    ]
+
+
+def test_chain_through_a_call_keeps_the_call_and_its_arguments():
+    parsed = parse(
+        """
+        class Pool:
+            def run(self):
+                self.connect(build()).cursor.execute()
+        """
+    )
+
+    assert calls(parsed) == [
+        ("pkg.mod.Pool.run", "self.connect().cursor.execute", None),
+        ("pkg.mod.Pool.run", "self.connect", None),
+        ("pkg.mod.Pool.run", "build", None),
+    ]
+
+
+# -- facts about types -----------------------------------------------------
+
+
+def facts(parsed, kind):
+    names = [s.qualified_name for s in parsed.symbols]
+    return [(names[r.scope], r.expr, r.receiver_type) for r in parsed.refs if r.kind == kind]
+
+
+def test_attribute_types_from_assignments_in_methods():
+    parsed = parse(
+        """
+        class Client:
+            def __init__(self, transport: Transport, name, pool=None):
+                self.session = Session()
+                self.transport = transport
+                self.limits: Limits = make_limits()
+                self.name = name
+                self.count = 0
+                other.thing = Session()
+        """
+    )
+
+    assert facts(parsed, "attr") == [
+        ("pkg.mod.Client.__init__", "session", "Session"),
+        ("pkg.mod.Client.__init__", "transport", "Transport"),
+        ("pkg.mod.Client.__init__", "limits", "Limits"),
+    ]
+
+
+def test_attribute_types_from_the_class_body():
+    parsed = parse(
+        """
+        class Settings:
+            timeout: Timeout
+            retries = RetryPolicy()
+            debug = False
+        """
+    )
+
+    assert facts(parsed, "attr") == [
+        ("pkg.mod.Settings", "timeout", "Timeout"),
+        ("pkg.mod.Settings", "retries", "RetryPolicy"),
+    ]
+
+
+def test_return_type_from_the_annotation():
+    parsed = parse(
+        """
+        def one() -> Client: ...
+        def two() -> Optional[Client]: ...
+        def three() -> "Client": ...
+        def four() -> None: ...
+        def five(): ...
+        """
+    )
+
+    assert facts(parsed, "returns") == [
+        ("pkg.mod.one", "Client", None),
+        ("pkg.mod.two", "Client", None),
+        ("pkg.mod.three", "Client", None),
+    ]
+
+
+def test_return_type_inferred_when_every_return_builds_the_same_thing():
+    parsed = parse(
+        """
+        class Query:
+            def clone(self):
+                return Query()
+
+            def where(self, x):
+                self.filters.append(x)
+                return self
+
+            def first(self):
+                if self.rows:
+                    return Row(self.rows[0])
+                return None
+
+            def either(self):
+                if self.flag:
+                    return Row()
+                return Query()
+
+            def passthrough(self, value):
+                return value
+
+            def declared(self) -> int:
+                return Query()
+        """
+    )
+
+    assert facts(parsed, "returns") == [
+        ("pkg.mod.Query.clone", "Query", None),
+        ("pkg.mod.Query.where", "self", None),
+        # None and nothing-at-all don't count against it
+        ("pkg.mod.Query.first", "Row", None),
+        # the annotation wins over the body, even one we can't place
+        ("pkg.mod.Query.declared", "int", None),
     ]

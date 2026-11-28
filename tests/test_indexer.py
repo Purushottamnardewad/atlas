@@ -61,7 +61,8 @@ def test_first_index(db, tmp_path):
     }
     assert caller_names(db, "shop-repo", "Gateway.capture") == {
         ("shop.orders.place_order", "medium"),
-        ("shop.payments.charge", "low"),
+        # Gateway().capture(...): the receiver is whatever Gateway() builds
+        ("shop.payments.charge", "medium"),
     }
     # through the re-export in shop/__init__.py
     assert caller_names(db, "shop-repo", "place_order") == {("run.main", "high")}

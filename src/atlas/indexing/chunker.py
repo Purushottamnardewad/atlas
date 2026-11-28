@@ -13,6 +13,7 @@ import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
+from atlas.embedding.store import content_hash
 from atlas.parsing import ParsedFile
 from atlas.retrieval.text import code_terms, keyword_header
 
@@ -29,6 +30,7 @@ class ChunkDraft:
     text: str
     terms: dict[str, int]  # keyword term -> how often it occurs
     token_count: int
+    content_hash: str
 
 
 def own_lines(start: int, end: int, children: list[tuple[int, int]]) -> list[int]:
@@ -93,6 +95,7 @@ def chunk_file(source: bytes, path: str, parsed: ParsedFile) -> list[ChunkDraft]
                     text=text,
                     terms=dict(terms),
                     token_count=sum(terms.values()),
+                    content_hash=content_hash(path, symbol.kind, symbol.qualified_name, text),
                 )
             )
     return chunks

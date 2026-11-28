@@ -1,3 +1,4 @@
+from atlas.graph.resolver import Options
 from support import build_graph
 
 # -- names and imports -----------------------------------------------------
@@ -513,3 +514,320 @@ def test_import_edges_point_at_the_most_specific_thing():
 
     # LIMIT isn't a symbol, so that import falls back to the module it lives in
     assert graph.targets("imports", "main") == {"pkg.util", "pkg.util.work"}
+
+
+# -- references that aren't calls ------------------------------------------
+
+
+MODELS = """
+    class Url:
+        def copy(self):
+            pass
+
+    class Response:
+        def __init__(self, url: Url):
+            self._url = url
+
+        @property
+        def url(self) -> Url:
+            return self._url
+
+        @url.setter
+        def url(self, value):
+            self._url = value
+
+        def json(self):
+            pass
+
+    class Client:
+        def __init__(self):
+            self.last = Response(None)
+
+        def get(self) -> Response:
+            pass
+
+        def with_retries(self):
+            return self
+
+        def build(cls):
+            pass
+"""
+
+
+def references(graph, source: str) -> set[tuple[str, str]]:
+    return {
+        (dst, conf)
+        for kind, src, dst, conf in graph.edges
+        if kind == "references" and src == source
+    }
+
+
+def test_annotations_callbacks_and_mentions_are_references():
+    graph = build_graph(
+        {
+            "models.py": MODELS,
+            "main.py": """
+                from models import Client, Response
+
+                def typed(client: Client) -> Response:
+                    pass
+
+                def passes_it_on():
+                    return schedule(typed)
+
+                def mentions():
+                    Client.build()
+            """,
+        }
+    )
+
+    assert references(graph, "main.typed") == {
+        ("models.Client", "high"),
+        ("models.Response", "high"),
+    }
+    assert references(graph, "main.passes_it_on") == {("main.typed", "high")}
+    # the call goes to build, and the class it was reached through is mentioned
+    assert graph.calls("main.mentions") == {("models.Client.build", "high")}
+    assert references(graph, "main.mentions") == {("models.Client", "high")}
+
+
+def test_reading_a_property_depends_on_the_getter_and_the_setter():
+    graph = build_graph(
+        {
+            "models.py": MODELS,
+            "main.py": """
+                from models import Response
+
+                def show(response: Response):
+                    return response.url
+            """,
+        }
+    )
+
+    edges = [
+        (dst, conf)
+        for kind, src, dst, conf in graph.edges
+        if kind == "references" and src == "main.show" and dst == "models.Response.url"
+    ]
+    # one name, two definitions: both are the same attribute to whoever reads it
+    assert edges == [("models.Response.url", "medium")]
+    assert graph.outcomes["references.medium"] >= 1
+
+
+def test_assigning_to_a_property_depends_on_it_too():
+    graph = build_graph(
+        {
+            "models.py": MODELS,
+            "main.py": """
+                from models import Response
+
+                def move(response: Response, somewhere):
+                    response.url = somewhere
+
+                class Wrapper(Response):
+                    def reset(self):
+                        self.url = None
+                        self.plain_attribute = None
+            """,
+        }
+    )
+
+    assert references(graph, "main.move") == {
+        ("models.Response", "high"),
+        ("models.Response.url", "medium"),
+    }
+    # url is a property on the base class. plain_attribute is just data, no edge
+    assert references(graph, "main.Wrapper.reset") == {("models.Response.url", "medium")}
+
+
+def test_references_can_be_switched_off():
+    files = {
+        "models.py": MODELS,
+        "main.py": "from models import Client\n\ndef typed(client: Client):\n    pass\n",
+    }
+
+    with_them = build_graph(files)
+    without = build_graph(files, Options(references=False))
+
+    assert references(with_them, "main.typed") == {("models.Client", "high")}
+    assert references(without, "main.typed") == set()
+
+
+# -- inferred types --------------------------------------------------------
+
+
+def test_method_call_on_an_attribute_whose_type_is_known():
+    graph = build_graph(
+        {
+            "models.py": MODELS,
+            "main.py": """
+                from models import Client, Response
+
+                class Service:
+                    def __init__(self, client: Client):
+                        self.client = client
+                        self.cached = Response(None)
+
+                    def run(self):
+                        self.client.get()
+                        self.cached.json()
+            """,
+        }
+    )
+
+    assert graph.calls("main.Service.run") == {
+        ("models.Client.get", "medium"),
+        ("models.Response.json", "medium"),
+    }
+
+
+def test_without_attribute_types_the_same_call_is_only_a_name_match():
+    files = {
+        "models.py": MODELS,
+        "main.py": """
+            from models import Client
+
+            class Service:
+                def __init__(self, client: Client):
+                    self.client = client
+
+                def run(self):
+                    self.client.with_retries()
+        """,
+    }
+
+    assert build_graph(files).calls("main.Service.run") == {
+        ("models.Client.with_retries", "medium")
+    }
+    assert build_graph(files, Options(attribute_types=False)).calls("main.Service.run") == {
+        ("models.Client.with_retries", "low")
+    }
+
+
+def test_attribute_assigned_two_different_types_is_not_trusted():
+    graph = build_graph(
+        {
+            "models.py": MODELS,
+            "main.py": """
+                from models import Client, Response
+
+                class Service:
+                    def one(self):
+                        self.thing = Client()
+
+                    def two(self):
+                        self.thing = Response(None)
+
+                    def run(self):
+                        self.thing.json()
+            """,
+        }
+    )
+
+    # falls back to the method name, which only Response has
+    assert graph.calls("main.Service.run") == {("models.Response.json", "low")}
+
+
+def test_attribute_holding_something_from_outside_the_repo():
+    graph = build_graph(
+        {
+            "models.py": MODELS,
+            "main.py": """
+                import redis
+
+                class Service:
+                    def __init__(self):
+                        self.conn = redis.Redis()
+
+                    def run(self):
+                        self.conn.json()
+            """,
+        }
+    )
+
+    # Response.json is the only `json` around, but conn is known to be redis
+    assert graph.calls("main.Service.run") == set()
+
+
+def test_return_types_carry_through_assignments_and_chains():
+    graph = build_graph(
+        {
+            "models.py": MODELS,
+            "main.py": """
+                from models import Client
+
+                def make() -> Client:
+                    pass
+
+                def assigned():
+                    response = make().get()
+                    response.json()
+
+                def chained():
+                    make().with_retries().with_retries().get().url.copy()
+            """,
+        }
+    )
+
+    assert ("models.Response.json", "medium") in graph.calls("main.assigned")
+    assert graph.calls("main.chained") == {
+        ("main.make", "high"),
+        ("models.Client.with_retries", "medium"),
+        ("models.Client.get", "medium"),
+        ("models.Url.copy", "medium"),
+    }
+    # .url is read along the way
+    assert ("models.Response.url", "medium") in references(graph, "main.chained")
+
+
+def test_return_types_can_be_switched_off():
+    files = {
+        "models.py": MODELS,
+        "main.py": """
+            from models import Client
+
+            def run():
+                Client().get().json()
+        """,
+    }
+
+    assert ("models.Response.json", "medium") in build_graph(files).calls("main.run")
+    assert ("models.Response.json", "low") in build_graph(files, Options(return_types=False)).calls(
+        "main.run"
+    )
+
+
+def test_functions_that_return_each_other_do_not_loop():
+    graph = build_graph(
+        {
+            "main.py": """
+                def ping():
+                    return pong()
+
+                def pong():
+                    return ping()
+
+                def run():
+                    ping().anything()
+            """
+        }
+    )
+
+    assert graph.calls("main.run") == {("main.ping", "high")}
+
+
+def test_known_class_without_the_method_is_not_matched_by_name():
+    graph = build_graph(
+        {
+            "models.py": MODELS,
+            "main.py": """
+                from models import Url
+
+                def run(url: Url):
+                    url.json()
+            """,
+        }
+    )
+
+    # Url has no json. Response.json must not be offered instead
+    assert graph.calls("main.run") == set()

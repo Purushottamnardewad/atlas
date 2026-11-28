@@ -21,7 +21,15 @@ from pathlib import Path
 
 import psycopg
 
-from atlas.graph.resolver import FileRow, ImportRow, RefRow, Resolution, Resolver, SymbolRow
+from atlas.graph.resolver import (
+    FileRow,
+    ImportRow,
+    Options,
+    RefRow,
+    Resolution,
+    Resolver,
+    SymbolRow,
+)
 from atlas.indexing.chunker import ChunkDraft, chunk_file
 from atlas.indexing.discover import SourceFile, blob_sha, discover, head_commit
 from atlas.parsing import ParsedFile, parse_python
@@ -34,7 +42,7 @@ _PARALLEL_THRESHOLD = 300
 
 # bump when the indexer starts storing something new per file. a repo indexed
 # by an older version gets every file re-parsed on its next run
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 
 
 class RepoNameTaken(Exception):
@@ -51,6 +59,8 @@ class IndexReport:
     files_with_errors: int = 0
     symbols: int = 0
     chunks: int = 0
+    # vectors moved from replaced chunks to new ones with the same text
+    embeddings_kept: int = 0
     # "calls.high" -> count, straight from the edges table
     edges: Counter = field(default_factory=Counter)
     # how every reference ended up, including the ones that produced no edge.
@@ -95,10 +105,35 @@ def index_repo(
             known[s.path][0] for s in changed if s.path in known
         ]
         if stale:
+            # most of a re-parsed file's chunks come out word for word the same.
+            # hold on to their vectors, embedding is the slow part of all this
+            conn.execute(
+                """
+                create temp table kept_embeddings on commit drop as
+                select c.content_hash, e.model, e.embedding
+                from embeddings e join chunks c on c.id = e.chunk_id
+                where c.file_id = any(%s)
+                """,
+                (stale,),
+            )
             conn.execute("delete from files where id = any(%s)", (stale,))
 
         parsed = _parse_all(root, changed, jobs)
-        _store(conn, repo_id, changed, parsed)
+        new_files = _store(conn, repo_id, changed, parsed)
+        if stale and new_files:
+            report.embeddings_kept = conn.execute(
+                """
+                insert into embeddings (chunk_id, repo_id, model, embedding)
+                select c.id, c.repo_id, k.model, k.embedding
+                from chunks c
+                join (
+                    select distinct on (content_hash, model) content_hash, model, embedding
+                    from kept_embeddings
+                ) k using (content_hash)
+                where c.file_id = any(%s)
+                """,
+                (new_files,),
+            ).rowcount
 
         report.files_parsed = len(changed)
         report.files_unchanged = len(sources) - len(changed)
@@ -177,9 +212,10 @@ def _store(
     repo_id: int,
     sources: list[SourceFile],
     parsed: list[Parsed],
-) -> None:
+) -> list[int]:
+    """Write everything parsed. Returns the ids given to the files."""
     if not sources:
-        return
+        return []
     # ids are handed out up front so parents and scopes can be written in the
     # same COPY as the rows that point at them
     file_ids = _next_ids(conn, "files", len(sources))
@@ -242,6 +278,7 @@ def _store(
                     c.text,
                     c.token_count,
                     is_test,
+                    c.content_hash,
                 )
             )
             term_rows.extend((repo_id, term, chunk_id, tf) for term, tf in c.terms.items())
@@ -266,10 +303,11 @@ def _store(
     _copy(
         conn,
         "chunks (id, repo_id, file_id, symbol_id, ordinal, start_line, end_line,"
-        " line_numbers, text, token_count, is_test)",
+        " line_numbers, text, token_count, is_test, content_hash)",
         chunk_rows,
     )
     _copy(conn, "chunk_terms (repo_id, term, chunk_id, tf)", term_rows)
+    return file_ids
 
 
 def _copy(conn: psycopg.Connection, target: str, rows: list[tuple]) -> None:
@@ -280,7 +318,9 @@ def _copy(conn: psycopg.Connection, target: str, rows: list[tuple]) -> None:
             copy.write_row(row)
 
 
-def _rebuild_edges(conn: psycopg.Connection, repo_id: int) -> Resolution:
+def _rebuild_edges(
+    conn: psycopg.Connection, repo_id: int, options: Options | None = None
+) -> Resolution:
     def rows(query: str) -> list[tuple]:
         return conn.execute(query, (repo_id,)).fetchall()
 
@@ -307,6 +347,7 @@ def _rebuild_edges(conn: psycopg.Connection, repo_id: int) -> Resolution:
                 " from refs where repo_id = %s order by id"
             )
         ],
+        options=options,
     ).run()
 
     conn.execute("delete from edges where repo_id = %s", (repo_id,))

@@ -18,6 +18,11 @@ def embedding_text(path: str, kind: str, qualified_name: str, text: str) -> str:
     return f"{path}\n{kind} {qualified_name}\n\n{text}"
 
 
+def content_hash(path: str, kind: str, qualified_name: str, text: str) -> str:
+    """Identifies what was embedded. Same hash, same vector, whatever the chunk id."""
+    return hashlib.md5(embedding_text(path, kind, qualified_name, text).encode()).hexdigest()
+
+
 def vector_literal(vector: list[float]) -> str:
     return "[" + ",".join(f"{x:.7g}" for x in vector) + "]"
 

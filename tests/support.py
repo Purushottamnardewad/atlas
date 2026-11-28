@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from textwrap import dedent
 
-from atlas.graph.resolver import FileRow, ImportRow, RefRow, Resolver, SymbolRow
+from atlas.graph.resolver import FileRow, ImportRow, Options, RefRow, Resolver, SymbolRow
 from atlas.indexing.discover import module_name
 from atlas.parsing import ParsedFile, parse_python
 
@@ -49,7 +49,7 @@ class Graph:
         return {dst for k, src, dst, _ in self.edges if k == kind and src == source}
 
 
-def build_graph(files: dict[str, str]) -> Graph:
+def build_graph(files: dict[str, str], options: Options | None = None) -> Graph:
     """Parse some in-memory files and resolve them, no database involved."""
     package_dirs = {
         str(PurePosixPath(p).parent) for p in files if PurePosixPath(p).name == "__init__.py"
@@ -70,7 +70,7 @@ def build_graph(files: dict[str, str]) -> Graph:
         for r in parsed.refs:
             refs.append(RefRow(ids[r.scope], r.kind, r.expr, r.receiver_type, r.line))
 
-    result = Resolver(file_rows, symbols, imports, refs).run()
+    result = Resolver(file_rows, symbols, imports, refs, options).run()
     names = {s.id: s.qualified_name for s in symbols}
     return Graph(
         edges={(e.kind, names[e.src_id], names[e.dst_id], e.confidence) for e in result.edges},

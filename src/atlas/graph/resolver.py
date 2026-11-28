@@ -3,16 +3,22 @@
 This runs over the whole repo at once, because what a name means in one file
 depends on what other files define and re-export.
 
-Python can't be resolved exactly without running it, so every call edge says
-how it was found:
+Python can't be resolved exactly without running it, so every edge says how
+it was found:
 
   high    followed a name through scopes and imports to a definition, or found
           the method on the class that `self` belongs to
-  medium  needed inheritance, or a type we inferred for the receiver
+  medium  needed inheritance, or a type that was worked out for the receiver:
+          from an annotation, from what a variable or attribute was assigned,
+          or from what a function returns
   low     only the method name matched (receiver unknown), and few enough
           methods in the repo share that name to be worth listing
 
 Calls into the standard library or third-party packages produce no edge.
+
+Besides calls there are `references` edges, for a name that is read without
+being called: a class in a type annotation, a function passed as a callback,
+a property. They matter for "what depends on this" as much as calls do.
 """
 
 import builtins
@@ -27,6 +33,10 @@ from dataclasses import dataclass, field
 MAX_NAME_MATCHES = 3
 
 _MAX_HOPS = 8
+
+# returned as the confidence when the receiver's class is known and simply
+# has no such member. guessing by method name would contradict what we know
+_BLOCKED = "blocked"
 
 _BUILTINS = frozenset(dir(builtins))
 
@@ -106,6 +116,15 @@ class Resolution:
     outcomes: Counter = field(default_factory=Counter)
 
 
+@dataclass(slots=True, frozen=True)
+class Options:
+    """Parts of the resolver that can be switched off, to measure what each adds."""
+
+    references: bool = True
+    attribute_types: bool = True
+    return_types: bool = True
+
+
 Target = SymbolRow | _External | None
 
 
@@ -116,9 +135,11 @@ class Resolver:
         symbols: list[SymbolRow],
         imports: list[ImportRow],
         refs: list[RefRow],
+        options: Options | None = None,
     ) -> None:
         self.imports = imports
         self.refs = refs
+        self.options = options or Options()
         self.by_id = {s.id: s for s in symbols}
         self.directory = {f.id: posixpath.dirname(f.path) for f in files}
 
@@ -127,11 +148,15 @@ class Resolver:
         self.children: dict[tuple[int, str], SymbolRow] = {}
         self.modules: dict[str, list[SymbolRow]] = defaultdict(list)
         self.methods: dict[str, list[SymbolRow]] = defaultdict(list)
+        # every definition of a name in one scope: a property's getter and
+        # setter, @overload variants, a function defined in both arms of an if
+        self.definitions: dict[tuple[int, str], list[SymbolRow]] = defaultdict(list)
         for s in symbols:
             if s.kind == "module":
                 self.modules[s.qualified_name].append(s)
             else:
                 self.children[(s.parent_id, s.name)] = s
+                self.definitions[(s.parent_id, s.name)].append(s)
                 if s.kind == "method":
                     self.methods[s.name].append(s)
         self.top_level = {name.split(".")[0] for name in self.modules}
@@ -158,6 +183,25 @@ class Resolver:
         self._edges: set[Edge] = set()
         self._outcomes: Counter = Counter()
 
+        # what the parser could tell about types. function id -> its `returns`
+        # fact, and class id -> attribute name -> the `attr` facts for it
+        self.returns: dict[int, RefRow] = {}
+        self.attributes: dict[int, dict[str, list[RefRow]]] = defaultdict(lambda: defaultdict(list))
+        for ref in refs:
+            if ref.kind == "returns" and self.options.return_types:
+                self.returns[ref.scope_id] = ref
+            elif ref.kind == "attr" and self.options.attribute_types:
+                cls = self._enclosing_class(self.by_id[ref.scope_id])
+                if cls is not None:
+                    self.attributes[cls.id][ref.expr].append(ref)
+        self._return_cache: dict[int, Target] = {}
+        self._returning: set[int] = set()
+        self._attribute_cache: dict[tuple[int, str], Target] = {}
+        # scratch state for the reference being resolved: the symbols its text
+        # names along the way, and whether a type had to be inferred to get there
+        self._named: list[SymbolRow] = []
+        self._inferred = False
+
     def run(self) -> Resolution:
         self._resolve_imports()
         # bases first, method lookup on self/super needs them
@@ -168,6 +212,8 @@ class Resolver:
         for ref in self.refs:
             if ref.kind in ("call", "decorator"):
                 self._resolve_call(ref)
+            elif ref.kind == "use":
+                self._resolve_use(ref)
         edges = sorted(self._edges, key=lambda e: (e.src_id, e.line, e.kind, e.dst_id))
         return Resolution(edges, self._outcomes)
 
@@ -206,79 +252,185 @@ class Resolver:
             self.outside_bases.add(cls.id)
             self._outcomes["inherits.unresolved"] += 1
 
-    # -- calls ---------------------------------------------------------------
+    # -- calls and uses ------------------------------------------------------
 
     def _resolve_call(self, ref: RefRow) -> None:
-        targets, outcome = self._call_targets(ref)
-        self._outcomes[f"calls.{outcome}"] += 1
-        for target in targets:
-            self._add("calls", ref.scope_id, target.id, ref.line, outcome)
-
-    def _call_targets(self, ref: RefRow) -> tuple[list[SymbolRow], str]:
         scope = self.by_id[ref.scope_id]
         if ref.kind == "decorator":
             # decorators are looked up from outside the thing they decorate
             scope = self.by_id.get(scope.parent_id, scope)
+        target, confidence, named = self._resolve_written(scope, ref.expr, ref.receiver_type)
 
-        parts = ref.expr.split(".")
-        root, name = parts[0], parts[-1]
+        if target is EXTERNAL:
+            targets, outcome = [], "external"
+        elif isinstance(target, SymbolRow):
+            is_module = target.kind == "module"
+            targets, outcome = ([], "unresolved") if is_module else ([target], confidence)
+        elif confidence != _BLOCKED and "." in ref.expr:
+            # receiver unknown: all that is left is the method name
+            targets, outcome = self._by_method_name(ref.expr.rsplit(".", 1)[-1])
+        else:
+            targets, outcome = [], "unresolved"
+
+        self._outcomes[f"calls.{outcome}"] += 1
+        for found in targets:
+            self._add("calls", ref.scope_id, found.id, ref.line, outcome)
+        # `Client.build(...)` calls build, and also mentions Client
+        self._add_references(ref, [s for s in named if s is not target])
+
+    def _resolve_use(self, ref: RefRow) -> None:
+        scope = self.by_id[ref.scope_id]
+        _, _, named = self._resolve_written(scope, ref.expr, ref.receiver_type)
+        self._add_references(ref, named)
+
+    def _add_references(self, ref: RefRow, symbols: list[SymbolRow]) -> None:
+        if not self.options.references:
+            return
+        plain = ref.receiver_type is None and ref.expr.split(".")[0] not in ("self", "cls")
+        confidence = "high" if plain and not self._inferred else "medium"
+        for symbol in symbols:
+            if symbol.kind != "module" and symbol.id != ref.scope_id:
+                self._add("references", ref.scope_id, symbol.id, ref.line, confidence)
+                self._outcomes[f"references.{confidence}"] += 1
+
+    def _resolve_written(
+        self, scope: SymbolRow, expr: str, receiver_type: str | None
+    ) -> tuple[Target, str, list[SymbolRow]]:
+        """Resolve a reference as it appears in the code.
+
+        Gives back the target, how confident the resolution is, and every
+        symbol the text names on the way there (the target included).
+        """
+        self._named = []
+        self._inferred = False
+        target, confidence = self._resolve_ref(scope, expr, receiver_type, 0)
+        return target, confidence, self._named
+
+    def _resolve_ref(
+        self, scope: SymbolRow, expr: str, receiver_type: str | None, hops: int
+    ) -> tuple[Target, str]:
+        parts = expr.split(".")
+        root = parts[0]
 
         if root == "?":
-            return self._by_method_name(name)
+            return None, ""
 
         if root in ("self", "cls"):
             cls = self._enclosing_class(scope)
-            if cls is None or len(parts) > 2:
-                return self._by_method_name(name)
+            if cls is None:
+                return None, ""
             if len(parts) == 1:
                 # cls(...) builds an instance of the class we're in
-                return ([cls], "medium") if root == "cls" else ([], "unresolved")
-            found = self._member(cls, name)
-            if found:
-                return [found[0]], "medium" if found[1] else "high"
-            if self._inherits_from_outside(cls):
-                # self.assertEqual() in a TestCase: it lives in the parent we
-                # can't see, so don't go guessing by name
-                return [], "external"
-            # not on the class or any base: probably a hook that subclasses
-            # provide, or an attribute holding a callable
-            return self._by_method_name(name)
+                return (cls, "medium") if root == "cls" else (None, "")
+            own = (cls.id, parts[1].removesuffix("()")) in self.children
+            target = self._walk(cls, parts[1:], scope.file_id, hops)
+            return target, "high" if own and len(parts) == 2 else "medium"
 
         if root == "super()":
             cls = self._enclosing_class(scope)
-            if cls is None or len(parts) != 2:
-                return [], "unresolved"
+            if cls is None or len(parts) < 2:
+                return None, _BLOCKED
+            name = parts[1].removesuffix("()")
             for base in self._mro(cls)[1:]:
-                method = self.children.get((base.id, name))
-                if method:
-                    return [method], "high"
+                if (base.id, name) in self.children:
+                    target = self._walk(base, parts[1:], scope.file_id, hops)
+                    return target, "high" if len(parts) == 2 else "medium"
             # the parent that defines it isn't in this repo
-            return [], "external"
+            return EXTERNAL, ""
 
-        if ref.receiver_type:
-            receiver = self._resolve_expr(scope, ref.receiver_type)
+        if receiver_type:
+            receiver = self._instance_type(scope, receiver_type, hops)
             if receiver is EXTERNAL:
-                return [], "external"
-            if isinstance(receiver, SymbolRow) and receiver.kind == "class":
-                target = self._walk(receiver, parts[1:], receiver.file_id, 0)
-                if isinstance(target, SymbolRow):
-                    return [target], "medium"
-                outside = self._inherits_from_outside(receiver)
-                return [], "external" if outside else "unresolved"
-            # a factory function or something we couldn't place, so all that's
-            # left is the method name
-            return self._by_method_name(name)
+                return EXTERNAL, ""
+            if isinstance(receiver, SymbolRow):
+                target = self._walk(receiver, parts[1:], receiver.file_id, hops)
+                return target, "medium" if target is not None else _BLOCKED
+            return None, ""
 
-        target = self._resolve_expr(scope, ref.expr)
-        if target is EXTERNAL:
-            return [], "external"
-        if isinstance(target, SymbolRow):
-            if target.kind == "module":
-                return [], "unresolved"
-            return [target], "high"
-        if len(parts) == 1:
-            return [], "unresolved"
-        return self._by_method_name(name)
+        base = self._lookup(scope, root.removesuffix("()"))
+        if not isinstance(base, SymbolRow):
+            return base, ""
+        self._named.append(base)
+        if root.endswith("()"):
+            self._inferred = True
+            base = self._as_instance(base, hops)
+            if not isinstance(base, SymbolRow):
+                return base, ""
+        target = self._walk(base, parts[1:], scope.file_id, hops)
+        return target, "medium" if self._inferred else "high"
+
+    # -- types ---------------------------------------------------------------
+
+    def _instance_type(self, scope: SymbolRow, type_expr: str, hops: int) -> Target:
+        """The class of the value a type expression stands for.
+
+        `Client` means an instance of Client. `make_client` means whatever
+        make_client returns, which is how `x = make_client()` gets its type.
+        """
+        if hops > _MAX_HOPS:
+            return None
+        if type_expr in ("self", "cls"):
+            return self._enclosing_class(scope)
+        # this is a detour: what it names is not named by the reference itself
+        saved = self._named, self._inferred
+        self._named, self._inferred = [], False
+        try:
+            target, _ = self._resolve_ref(scope, type_expr, None, hops + 1)
+        finally:
+            self._named, self._inferred = saved
+        return self._as_instance(target, hops + 1)
+
+    def _as_instance(self, target: Target, hops: int) -> Target:
+        if not isinstance(target, SymbolRow):
+            return target
+        if target.kind == "class":
+            return target
+        if target.kind in ("function", "method"):
+            return self._return_type(target, hops)
+        return None
+
+    def _return_type(self, function: SymbolRow, hops: int) -> Target:
+        if function.id in self._return_cache:
+            return self._return_cache[function.id]
+        # a property's getter and setter share a name, and only the getter says
+        # what it returns. take whichever definition does
+        same_name = self.definitions.get((function.parent_id, function.name)) or [function]
+        declaring = next((d for d in same_name if d.id in self.returns), None)
+        if declaring is None or function.id in self._returning or hops > _MAX_HOPS:
+            return None
+        # a function can return a call to itself, or two can return each other
+        self._returning.add(function.id)
+        try:
+            fact = self.returns[declaring.id]
+            result = self._instance_type(declaring, fact.expr, hops + 1)
+        finally:
+            self._returning.discard(function.id)
+        self._return_cache[function.id] = result
+        return result
+
+    def _attribute_type(self, cls: SymbolRow, name: str, hops: int) -> Target:
+        """What an instance attribute holds, when every assignment to it agrees."""
+        key = (cls.id, name)
+        if key in self._attribute_cache:
+            return self._attribute_cache[key]
+        result: Target = None
+        for owner in self._mro(cls):
+            facts = self.attributes.get(owner.id, {}).get(name)
+            if not facts:
+                continue
+            found = [
+                self._instance_type(self.by_id[f.scope_id], f.receiver_type, hops + 1)
+                for f in facts
+            ]
+            classes = {t.id: t for t in found if isinstance(t, SymbolRow)}
+            if len(classes) == 1:
+                result = next(iter(classes.values()))
+            elif not classes and any(t is EXTERNAL for t in found):
+                result = EXTERNAL
+            break
+        if hops <= _MAX_HOPS:
+            self._attribute_cache[key] = result
+        return result
 
     def _by_method_name(self, name: str) -> tuple[list[SymbolRow], str]:
         if name.startswith("__") and name.endswith("__"):
@@ -294,11 +446,7 @@ class Resolver:
 
     def _resolve_expr(self, scope: SymbolRow, expr: str) -> Target:
         """Resolve a dotted expression as seen from inside `scope`."""
-        parts = expr.split(".")
-        root = self._lookup(scope, parts[0])
-        if not isinstance(root, SymbolRow):
-            return root
-        return self._walk(root, parts[1:], scope.file_id, 0)
+        return self._resolve_written(scope, expr, None)[0]
 
     def _lookup(self, scope: SymbolRow, name: str) -> Target:
         current: SymbolRow | None = scope
@@ -333,36 +481,62 @@ class Resolver:
         return None if parts[0] in self.top_level else EXTERNAL
 
     def _walk(self, start: SymbolRow, rest: list[str], from_file: int, hops: int) -> Target:
+        """Follow attribute names from a symbol.
+
+        A part written `name()` is called before going on, and reading an
+        attribute off a method without calling it treats the method as a
+        property. Both move on to the returned type, when it is known.
+        """
         current = start
-        for i, part in enumerate(rest):
+        last = len(rest) - 1
+        for i, raw in enumerate(rest):
+            called = raw.endswith("()")
+            part = raw[:-2] if called else raw
+
             if current.kind == "module":
                 child = self.children.get((current.id, part))
-                if child:
-                    current = child
-                    continue
-                # re-export: the module imported this name from somewhere else
-                bound = self.bindings.get(current.id, {}).get(part)
-                if bound is not None:
-                    onward = ".".join([bound, *rest[i + 1 :]])
-                    return self._resolve_dotted(onward, current.file_id, hops + 1)
-                submodule = self._module(f"{current.qualified_name}.{part}", from_file)
-                if submodule:
-                    current = submodule
-                    continue
-                for module in self.stars.get(current.id, ()):
-                    onward = ".".join([module, *rest[i:]])
-                    target = self._resolve_dotted(onward, current.file_id, hops + 1)
-                    if isinstance(target, SymbolRow):
-                        return target
-                return None
-            if current.kind == "class":
-                found = self._member(current, part)
-                if not found:
+                if child is None:
+                    # re-export: the module imported this name from somewhere else
+                    bound = self.bindings.get(current.id, {}).get(part)
+                    if bound is not None:
+                        onward = ".".join([bound + ("()" if called else ""), *rest[i + 1 :]])
+                        return self._resolve_dotted(onward, current.file_id, hops + 1)
+                    child = self._module(f"{current.qualified_name}.{part}", from_file)
+                if child is None:
+                    for module in self.stars.get(current.id, ()):
+                        onward = ".".join([module, *rest[i:]])
+                        target = self._resolve_dotted(onward, current.file_id, hops + 1)
+                        if isinstance(target, SymbolRow):
+                            return target
                     return None
-                current = found[0]
-                continue
-            # attribute of a function
-            return None
+                current = child
+            elif current.kind == "class":
+                found = self._member(current, part)
+                if found:
+                    current = found[0]
+                else:
+                    holds = None if called else self._attribute_type(current, part, hops)
+                    if isinstance(holds, SymbolRow):
+                        # not a method: an attribute whose type we know
+                        self._inferred = True
+                        current = holds
+                        continue
+                    if holds is EXTERNAL or self._inherits_from_outside(current):
+                        return EXTERNAL
+                    return None
+            else:
+                # attribute of a plain function
+                return None
+
+            self._named.append(current)
+            if called:
+                self._inferred = True
+                current = self._as_instance(current, hops)
+            elif i < last and current.kind in ("function", "method"):
+                self._inferred = True
+                current = self._return_type(current, hops)
+            if not isinstance(current, SymbolRow):
+                return current
         return current
 
     def _module(self, name: str, from_file: int) -> SymbolRow | None:
@@ -426,4 +600,9 @@ class Resolver:
         return None
 
     def _add(self, kind: str, src: int, dst: int, line: int, confidence: str) -> None:
-        self._edges.add(Edge(kind, src, dst, line, confidence))
+        target = self.by_id[dst]
+        # a name defined more than once in a scope is one thing to whoever uses
+        # it. `obj.value` depends on the property, getter and setter alike
+        for definition in self.definitions.get((target.parent_id, target.name)) or [target]:
+            if definition.id != src or definition.id == dst:
+                self._edges.add(Edge(kind, src, definition.id, line, confidence))

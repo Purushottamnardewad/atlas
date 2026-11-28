@@ -1,16 +1,33 @@
-"""Pull symbols, imports and call sites out of a Python file with tree-sitter.
+"""Pull symbols, imports and references out of a Python file with tree-sitter.
 
-The interesting part is deciding what to record for a call. `foo()` and
-`pkg.mod.foo()` are kept as written and resolved later through imports. For
-`x.foo()` it depends on what `x` is:
+Three kinds of reference are recorded, all as the text that was written:
+
+  call       `foo()`, `pkg.mod.foo()`, `self.bar()`
+  use        a name that is read without being called: a type annotation, a
+             callback passed along, a property being read
+  inherit    a base class
+
+plus two kinds of fact the resolver uses to work out what type a value has:
+
+  attr       `self.session = Session()` in a method, or `session: Session` in
+             the class body: the attribute `session` holds a Session
+  returns    a function's return annotation, or what all of its return
+             statements construct when there is no annotation
+
+What gets kept for `x.foo` depends on what `x` is:
 
   - self / cls / super()   kept, the resolver looks at the enclosing class
-  - a local we know the type of (annotation, or `x = Thing()`)
+  - a variable whose type is visible (annotation, or `x = Thing()`)
                            kept, with the type next to it
-  - any other local        becomes `?.foo`, only the method name is usable
-  - a call to a local      dropped, there is nothing to resolve
+  - any other variable     a call becomes `?.foo`, where only the method name
+                           is usable. a use is dropped
+  - a call to a variable   dropped, there is nothing to resolve
+
+A call in the middle of a chain is written with `()`: `self.pool().get` is the
+attribute `get` of whatever `self.pool()` returns.
 """
 
+import builtins
 import inspect
 import re
 from dataclasses import dataclass, field
@@ -47,6 +64,11 @@ _DOTTED = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$")
 
 _SELF_NAMES = {"self", "cls"}
 
+_BUILTIN_NAMES = frozenset(dir(builtins))
+
+# assignment-like nodes whose `left` side is written to, not read
+_STORES = {"assignment", "augmented_assignment", "for_statement", "for_in_clause"}
+
 
 @dataclass(slots=True)
 class _Scope:
@@ -58,6 +80,19 @@ class _Scope:
     variables: dict[str, str | None] = field(default_factory=dict)
     # names bound by def, class or import. the resolver knows about these
     bound: set[str] = field(default_factory=set)
+    declares_return: bool = False
+
+
+@dataclass(slots=True)
+class _Scan:
+    """What one pass over some code found, before any of it is interpreted."""
+
+    calls: list[Node] = field(default_factory=list)
+    uses: list[tuple[str, int]] = field(default_factory=list)  # dotted text, line
+    nested: list[Node] = field(default_factory=list)
+    attribute_stores: list[Node] = field(default_factory=list)
+    returns: list[Node] = field(default_factory=list)
+    not_local: set[str] = field(default_factory=set)
 
 
 def parse_python(source: bytes, module: str, is_package: bool = False) -> ParsedFile:
@@ -95,54 +130,187 @@ class _Extractor:
 
     def _body(self, body: Node, scope: _Scope) -> None:
         """Walk one scope without going into nested defs, then handle those."""
-        calls: list[Node] = []
-        nested: list[Node] = []
-        not_local: set[str] = set()
+        found = self._scan(body.children, scope)
 
-        stack = list(reversed(body.children))
+        for node in found.nested:
+            scope.bound.add(self._text(_definition_of(node).child_by_field_name("name")))
+        for name in found.not_local | scope.bound:
+            scope.variables.pop(name, None)
+
+        # only now do we know every variable in this scope, including ones
+        # assigned after the line that uses them
+        self._emit(found, scope.index, scope)
+        for node in found.attribute_stores:
+            self._attribute_store(node, scope)
+        if scope.kind == "class":
+            line = self.out.symbols[scope.index].start_line
+            for name, type_ in scope.variables.items():
+                if type_:
+                    self.out.refs.append(RefDef("attr", scope.index, name, line, type_))
+        elif scope.kind != "module" and not scope.declares_return:
+            self._infer_return(found.returns, scope)
+
+        for node in found.nested:
+            self._definition(node, scope)
+
+    def _scan(self, roots: list[Node], scope: _Scope | None) -> _Scan:
+        """Collect calls, uses and nested definitions under some nodes.
+
+        With a scope, names that get assigned are recorded on it as variables.
+        Without one (decorators, defaults, base classes: code that runs in a
+        scope that has already been walked) nothing is bound.
+        """
+        found = _Scan()
+        stack = list(reversed(roots))
         while stack:
             node = stack.pop()
             kind = node.type
             if kind in _DEFINITIONS:
-                nested.append(node)
+                found.nested.append(node)
                 continue
             if kind == "comment" or kind == "future_import_statement":
                 continue
             if kind == "import_statement":
-                self._import(node, scope)
+                if scope is not None:
+                    self._import(node, scope)
                 continue
             if kind == "import_from_statement":
-                self._import_from(node, scope)
+                if scope is not None:
+                    self._import_from(node, scope)
                 continue
 
+            if kind == "identifier":
+                found.uses.append((self._text(node), node.start_point[0] + 1))
+                continue
+            if kind == "attribute":
+                dotted = self._dotted(node)
+                if dotted:
+                    attr = node.child_by_field_name("attribute")
+                    found.uses.append((dotted, attr.start_point[0] + 1))
+                self._push_chain_base(node, stack)
+                continue
             if kind == "call":
-                calls.append(node)
-            elif kind == "assignment":
-                self._assignment(node, scope)
-            elif kind in ("augmented_assignment", "for_statement", "for_in_clause"):
-                self._bind_targets(node.child_by_field_name("left"), scope)
-            elif kind == "as_pattern":
-                self._as_pattern(node, scope)
-            elif kind == "named_expression":
-                self._bind_targets(node.child_by_field_name("name"), scope)
-            elif kind == "lambda_parameters":
-                self._bind_params(node, scope)
-            elif kind in ("global_statement", "nonlocal_statement"):
-                not_local.update(self._text(c) for c in node.named_children)
+                found.calls.append(node)
+                args = node.child_by_field_name("arguments")
+                if args is not None:
+                    stack.append(args)
+                callee = node.child_by_field_name("function")
+                if callee is not None:
+                    self._push_chain_base(callee, stack)
+                continue
+            if kind == "keyword_argument":
+                value = node.child_by_field_name("value")
+                if value is not None:
+                    stack.append(value)
+                continue
+            if kind in ("parameters", "lambda_parameters"):
+                if scope is not None and kind == "lambda_parameters":
+                    self._bind_params(node, scope)
+                self._push_param_reads(node, stack)
+                continue
+            if kind in ("global_statement", "nonlocal_statement"):
+                found.not_local.update(self._text(c) for c in node.named_children)
+                continue
+            if kind == "type":
+                # x: "Client" is a use of Client even though it is written as a string
+                inner = node.named_children[0] if node.named_children else None
+                if inner is not None and inner.type == "string":
+                    text = self._annotation(inner)
+                    if text:
+                        found.uses.append((text, inner.start_point[0] + 1))
+                    continue
+
+            if kind in _STORES:
+                left = node.child_by_field_name("left")
+                if kind == "assignment":
+                    if scope is not None:
+                        self._assignment(node, scope)
+                    if left is not None and left.type == "attribute":
+                        found.attribute_stores.append(node)
+                elif scope is not None:
+                    self._bind_targets(left, scope)
+                if left is not None and left.type == "attribute":
+                    # assigning to obj.value runs the property's setter if there is
+                    # one, so it depends on that name as much as reading it does
+                    dotted = self._dotted(left)
+                    if dotted:
+                        found.uses.append((dotted, left.start_point[0] + 1))
+                for child in reversed(node.children):
+                    if left is not None and _same(child, left):
+                        self._push_target_reads(child, stack)
+                    else:
+                        stack.append(child)
+                continue
+            if kind == "named_expression":
+                if scope is not None:
+                    self._bind_targets(node.child_by_field_name("name"), scope)
+                value = node.child_by_field_name("value")
+                if value is not None:
+                    stack.append(value)
+                continue
+            if kind == "as_pattern":
+                if scope is not None:
+                    self._as_pattern(node, scope)
+                alias = node.child_by_field_name("alias")
+                for child in reversed(node.children):
+                    if alias is None or not _same(child, alias):
+                        stack.append(child)
+                continue
+            if kind == "return_statement":
+                found.returns.append(node)
 
             stack.extend(reversed(node.children))
+        return found
 
-        for node in nested:
-            scope.bound.add(self._text(_definition_of(node).child_by_field_name("name")))
-        for name in not_local | scope.bound:
-            scope.variables.pop(name, None)
+    def _push_chain_base(self, node: Node, stack: list[Node]) -> None:
+        """Queue whatever an attribute chain hangs off, unless it is a plain name.
 
-        # only now do we know every variable in this scope, including ones
-        # assigned after the call that uses them
-        for call in calls:
-            self._call(call, scope.index, scope)
-        for node in nested:
-            self._definition(node, scope)
+        For `make(arg).config.load` that is the call `make(arg)`, which still has
+        to be recorded and have its arguments walked.
+        """
+        while node.type == "attribute":
+            obj = node.child_by_field_name("object")
+            if obj is None:
+                return
+            node = obj
+        if node.type != "identifier":
+            stack.append(node)
+
+    def _push_target_reads(self, target: Node, stack: list[Node]) -> None:
+        """The parts of an assignment target that are read: `a.b` in `a.b.c = 1`."""
+        if target.type == "identifier":
+            return
+        if target.type == "attribute":
+            obj = target.child_by_field_name("object")
+            if obj is not None:
+                stack.append(obj)
+        elif target.type == "subscript":
+            stack.extend(reversed(target.children))
+        else:
+            for child in reversed(target.named_children):
+                self._push_target_reads(child, stack)
+
+    def _push_param_reads(self, params: Node, stack: list[Node]) -> None:
+        """Annotations and default values. The parameter names are not reads."""
+        for param in reversed(params.named_children):
+            for name in ("value", "type"):
+                part = param.child_by_field_name(name)
+                if part is not None:
+                    stack.append(part)
+
+    def _emit(self, found: _Scan, owner: int, lookup: _Scope) -> None:
+        for call in found.calls:
+            self._call(call, owner, lookup)
+        seen: set[tuple[str, str | None]] = set()
+        for expr, line in found.uses:
+            ref = self._classify_use(expr, lookup)
+            # one reference per name per symbol is enough to know it depends on it
+            if ref and ref not in seen:
+                seen.add(ref)
+                self.out.refs.append(RefDef("use", owner, ref[0], line, ref[1]))
+
+    def _refs_within(self, node: Node, owner: int, lookup: _Scope) -> None:
+        self._emit(self._scan([node], None), owner, lookup)
 
     def _definition(self, outer: Node, parent: _Scope) -> None:
         node = _definition_of(outer)
@@ -167,8 +335,8 @@ class _Extractor:
         )
         scope = _Scope(index, kind, qualified_name, parent)
 
-        # decorators, base classes and defaults run in the enclosing scope, but
-        # the dependency belongs to the thing being defined
+        # decorators, base classes, defaults and annotations run in the enclosing
+        # scope, but the dependency belongs to the thing being defined
         if outer is not node:
             for decorator in outer.children:
                 if decorator.type == "decorator":
@@ -182,7 +350,16 @@ class _Extractor:
             params = node.child_by_field_name("parameters")
             if params is not None:
                 self._bind_params(params, scope)
-                self._calls_within(params, index, parent)
+                self._refs_within(params, index, parent)
+            returns = node.child_by_field_name("return_type")
+            if returns is not None:
+                self._refs_within(returns, index, parent)
+                type_ = self._annotation(returns)
+                # an annotation we can't use still means: don't guess from the body
+                scope.declares_return = True
+                if type_:
+                    line = returns.start_point[0] + 1
+                    self.out.refs.append(RefDef("returns", index, type_, line))
 
         if body is not None:
             self._body(body, scope)
@@ -203,28 +380,63 @@ class _Extractor:
         if expr.type == "call":
             args = expr.child_by_field_name("arguments")
             if args is not None:
-                self._calls_within(args, owner, lookup)
+                self._refs_within(args, owner, lookup)
 
     def _bases(self, bases: Node, owner: int, lookup: _Scope) -> None:
         for arg in bases.named_children:
             if arg.type == "keyword_argument":
-                self._calls_within(arg, owner, lookup)
+                self._refs_within(arg, owner, lookup)
                 continue
             # Generic[T] and friends: the base is the thing being subscripted
             base = arg.child_by_field_name("value") if arg.type == "subscript" else arg
             dotted = self._dotted(base) if base is not None else None
             if dotted:
                 self.out.refs.append(RefDef("inherit", owner, dotted, arg.start_point[0] + 1))
+                for index in arg.children_by_field_name("subscript"):
+                    self._refs_within(index, owner, lookup)
             else:
-                self._calls_within(arg, owner, lookup)
+                self._refs_within(arg, owner, lookup)
 
-    def _calls_within(self, node: Node, owner: int, lookup: _Scope) -> None:
-        stack = [node]
-        while stack:
-            current = stack.pop()
-            if current.type == "call":
-                self._call(current, owner, lookup)
-            stack.extend(reversed(current.children))
+    def _attribute_store(self, node: Node, scope: _Scope) -> None:
+        """`self.x = ...` tells us what type the attribute x holds, sometimes."""
+        left = node.child_by_field_name("left")
+        parts = (self._dotted(left) or "").split(".")
+        if len(parts) != 2 or parts[0] != "self":
+            return
+        annotation = node.child_by_field_name("type")
+        right = node.child_by_field_name("right")
+        if annotation is not None:
+            type_ = self._annotation(annotation)
+        elif right is not None and right.type == "identifier":
+            # self.client = client, where the parameter says what it is
+            _, type_ = self._lookup_variable(self._text(right), scope)
+        else:
+            type_ = self._constructed_type(right)
+        if type_:
+            self.out.refs.append(
+                RefDef("attr", scope.index, parts[1], left.start_point[0] + 1, type_)
+            )
+
+    def _infer_return(self, returns: list[Node], scope: _Scope) -> None:
+        """No annotation: if every `return` builds the same thing, that is the type."""
+        types: set[str] = set()
+        for node in returns:
+            value = node.named_children[0] if node.named_children else None
+            if value is None or value.type == "none":
+                # "nothing found" on one path doesn't change what the others return
+                continue
+            if value.type == "identifier":
+                name = self._text(value)
+                # `return self` is the builder pattern, and common enough to matter
+                type_ = name if name == "self" else self._lookup_variable(name, scope)[1]
+            else:
+                type_ = self._constructed_type(value)
+            if not type_:
+                return
+            types.add(type_)
+        if len(types) == 1:
+            line = returns[0].start_point[0] + 1
+            self.out.refs.append(RefDef("returns", scope.index, types.pop(), line))
 
     # -- variables ---------------------------------------------------------
 
@@ -290,16 +502,13 @@ class _Extractor:
     def _constructed_type(self, value: Node | None) -> str | None:
         """For `Thing(...)`, the name that was called.
 
-        Whether Thing is really a class gets checked at resolve time, here we
-        just remember it.
+        Whether Thing is a class, or a function whose return type is known,
+        gets worked out at resolve time. Here we just remember it.
         """
         if value is None or value.type != "call":
             return None
         callee = value.child_by_field_name("function")
-        dotted = self._dotted(callee) if callee is not None else None
-        if dotted and dotted.split(".")[0] not in _SELF_NAMES | {"super()"}:
-            return dotted
-        return None
+        return self._dotted(callee) if callee is not None else None
 
     def _assignment(self, node: Node, scope: _Scope) -> None:
         left = node.child_by_field_name("left")
@@ -392,14 +601,40 @@ class _Extractor:
         root, _, rest = expr.partition(".")
         if root in _SELF_NAMES or root in ("?", "super()"):
             return expr, None
-        is_variable, type_ = self._lookup_variable(root, lookup)
+        is_variable, type_ = self._lookup_variable(root.removesuffix("()"), lookup)
         if not is_variable:
             return expr, None
         if not rest:
             return None
-        if type_:
+        if type_ and not root.endswith("()"):
             return expr, type_
         return f"?.{expr.rsplit('.', 1)[-1]}", None
+
+    def _classify_use(self, expr: str, lookup: _Scope) -> tuple[str, str | None] | None:
+        root, _, rest = expr.partition(".")
+        if root in _SELF_NAMES or root == "super()":
+            return (expr, None) if rest else None
+        name = root.removesuffix("()")
+        is_variable, type_ = self._lookup_variable(name, lookup)
+        if is_variable:
+            if rest and type_ and root == name:
+                return expr, type_
+            # nothing can be said about an attribute of an untyped variable
+            return None
+        if not rest and name in _BUILTIN_NAMES and not self._is_bound(name, lookup):
+            # str, len, ValueError: by far the most common names and never ours
+            return None
+        return expr, None
+
+    def _is_bound(self, name: str, scope: _Scope) -> bool:
+        current: _Scope | None = scope
+        innermost = True
+        while current is not None:
+            if (innermost or current.kind != "class") and name in current.bound:
+                return True
+            innermost = False
+            current = current.parent
+        return False
 
     def _dotted(self, node: Node) -> str | None:
         if node.type == "identifier":
@@ -413,8 +648,12 @@ class _Extractor:
             return f"{left}.{self._text(attr)}" if left else None
         if node.type == "call":
             callee = node.child_by_field_name("function")
-            if callee is not None and callee.type == "identifier" and callee.text == b"super":
+            if callee is None:
+                return None
+            if callee.type == "identifier" and callee.text == b"super":
                 return "super()"
+            inner = self._dotted(callee)
+            return f"{inner}()" if inner else None
         return None
 
     # -- imports -----------------------------------------------------------
@@ -500,6 +739,10 @@ class _Extractor:
             return None
         text = "".join(self._text(c) for c in string.children if c.type == "string_content")
         return inspect.cleandoc(text) or None
+
+
+def _same(a: Node, b: Node) -> bool:
+    return a.start_byte == b.start_byte and a.end_byte == b.end_byte and a.type == b.type
 
 
 def _definition_of(node: Node) -> Node:
