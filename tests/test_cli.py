@@ -4,7 +4,8 @@ from typer.testing import CliRunner
 from atlas import __version__
 from atlas.cli import app
 from atlas.config import get_settings
-from support import write_repo
+from support import commit_all, write_repo
+from test_benchmark import write_benchmark
 
 runner = CliRunner()
 
@@ -103,3 +104,103 @@ def test_queries_before_anything_is_indexed(cli_db):
 
     assert result.exit_code == 1
     assert "nothing is indexed yet" in result.output
+
+
+BILLING_QUESTIONS = """
+    [[question]]
+    id = "sum"
+    question = "Where is the amount to pay for an invoice added up?"
+    gold = ["billing.Invoice.total"]
+
+    [[question]]
+    id = "deliver"
+    question = "Where does an invoice get delivered to the customer?"
+    gold = ["billing.send"]
+"""
+
+
+@pytest.fixture
+def billing_benchmark(cli_db, tmp_path):
+    root = write_repo(tmp_path / "billing-app", APP)
+    commit = commit_all(root, "first")
+    assert runner.invoke(app, ["index", str(root)]).exit_code == 0
+    return write_benchmark(tmp_path / "bench", commit, BILLING_QUESTIONS)
+
+
+@pytest.mark.db
+def test_eval_check_passes_and_reports_missing_gold(billing_benchmark):
+    ok = runner.invoke(app, ["eval", "check", str(billing_benchmark)])
+    assert ok.exit_code == 0, ok.output
+    assert "curated      2 questions, 2 gold symbols" in ok.output
+
+    curated = billing_benchmark / "curated.toml"
+    curated.write_text(curated.read_text().replace("billing.send", "billing.dispatch"))
+    broken = runner.invoke(app, ["eval", "check", str(billing_benchmark)])
+    assert broken.exit_code == 1
+    assert "deliver: no symbol called billing.dispatch" in broken.output
+
+
+@pytest.mark.db
+def test_eval_check_flags_a_question_that_names_its_answer(cli_db, tmp_path):
+    root = write_repo(tmp_path / "shop", {"shop.py": "def apply_discount():\n    pass\n"})
+    commit = commit_all(root, "first")
+    runner.invoke(app, ["index", str(root)])
+    questions = """
+        [[question]]
+        id = "leaky"
+        question = "What does apply_discount do to the price?"
+        gold = ["shop.apply_discount"]
+    """
+    directory = write_benchmark(tmp_path / "bench", commit, questions)
+
+    result = runner.invoke(app, ["eval", "check", str(directory)])
+
+    assert result.exit_code == 1
+    assert "leaky: the question spells out apply_discount" in result.output
+
+
+@pytest.mark.db
+def test_eval_run_compare_and_sheet(billing_benchmark):
+    result = runner.invoke(app, ["eval", "run", str(billing_benchmark)])
+
+    assert result.exit_code == 0, result.output
+    assert "curated (2 questions), right symbol" in result.output
+    assert "curated (2 questions), right file" in result.output
+    assert (billing_benchmark / "results" / "grep.json").is_file()
+    assert (billing_benchmark / "results" / "bm25.json").is_file()
+    # one file in the repo, so every question finds the right file first
+    file_table = result.output.split("right file")[1]
+    assert "bm25  1.00 [1.00, 1.00]" in file_table
+
+    compared = runner.invoke(app, ["eval", "compare", str(billing_benchmark), "grep", "bm25"])
+    assert compared.exit_code == 0, compared.output
+    assert "curated: bm25 minus grep" in compared.output
+
+    sheet = runner.invoke(app, ["eval", "sheet", str(billing_benchmark)])
+    assert sheet.exit_code == 0, sheet.output
+    text = (billing_benchmark / "QUESTIONS.md").read_text()
+    assert "**sum**: Where is the amount to pay for an invoice added up?" in text
+    assert "/billing.py#L3-L4) (billing.py:3-4)" in text
+
+
+@pytest.mark.db
+def test_eval_run_refuses_an_unknown_retriever(billing_benchmark):
+    result = runner.invoke(app, ["eval", "run", str(billing_benchmark), "-R", "magic"])
+
+    assert result.exit_code == 1
+    assert "unknown retriever 'magic'" in result.output
+
+
+@pytest.mark.db
+def test_eval_run_needs_the_repo_at_the_pinned_commit(billing_benchmark):
+    manifest = billing_benchmark / "benchmark.toml"
+    lines = [
+        f'commit = "{"0" * 40}"' if line.startswith("commit") else line
+        for line in manifest.read_text().splitlines()
+    ]
+    manifest.write_text("\n".join(lines))
+
+    result = runner.invoke(app, ["eval", "run", str(billing_benchmark)])
+
+    assert result.exit_code == 1
+    assert "indexed at commit 0000000000" in result.output

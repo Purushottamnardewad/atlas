@@ -26,6 +26,15 @@ def write_repo(root: Path, files: dict[str, str]) -> Path:
     return root
 
 
+def commit_all(root: Path, message: str) -> str:
+    """Commit everything in the repo and return the new commit's hash."""
+    git = ["git", "-C", str(root), "-c", "user.name=test", "-c", "user.email=test@example.com"]
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", message], check=True)
+    out = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
+    return out.stdout.strip()
+
+
 @dataclass
 class Graph:
     edges: set[tuple[str, str, str, str]]  # kind, source, target, confidence
