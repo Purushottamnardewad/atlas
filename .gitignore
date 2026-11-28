@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+.env
+.DS_Store
+.idea/
+.vscode/
+
+# cloned repos we index while developing / benchmarking
+.atlas/
+data/repos/
+
+node_modules/
