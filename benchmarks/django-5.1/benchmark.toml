@@ -12,3 +12,9 @@ description = "Questions of the kind someone new to the codebase asks, worded wi
 name = "commits"
 file = "commits.jsonl"
 description = "Subjects of ticket-fixing commits made between the 5.1 and 5.2 releases. The gold answers are the functions each commit changed, limited to ones that already existed in 5.1."
+
+# what depends on a random sample of symbols, according to jedi.
+# rebuilt with `atlas eval impact-gold benchmarks/django-5.1 --sample 400`
+[impact]
+file = "impact.jsonl"
+tool = "jedi 0.20.1"

@@ -1,0 +1,9 @@
+name = "httpx"
+repo = "https://github.com/encode/httpx"
+# master as of the day it was cloned. gold answers are only valid at this commit
+commit = "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+
+# what depends on each symbol, according to jedi. rebuilt with `atlas eval impact-gold`
+[impact]
+file = "impact.jsonl"
+tool = "jedi 0.20.1"
