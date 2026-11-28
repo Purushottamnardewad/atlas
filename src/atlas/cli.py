@@ -245,7 +245,9 @@ def eval_run(
     ),
     track: str = typer.Option(None, "--track", "-t", help="Only this track."),
     repo: str = _REPO,
-    save: bool = typer.Option(True, help="Write per-question results next to the benchmark."),
+    save: bool = typer.Option(
+        True, help="Write per-question results next to the benchmark. Skipped with --track."
+    ),
     markdown: bool = typer.Option(False, "--markdown", help="Print tables as markdown."),
 ) -> None:
     """Score retrievers on a benchmark."""
@@ -269,7 +271,8 @@ def eval_run(
         except ValueError as exc:
             raise _fail(str(exc)) from exc
         runs.append(run_benchmark(loaded, gold, built, symbols_by_id, track))
-        if save:
+        # a run over one track would overwrite the saved run of all of them
+        if save and track is None:
             runs[-1].save(directory / "results" / f"{name}.json")
 
     table = report.markdown_table if markdown else report.text_table

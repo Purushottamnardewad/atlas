@@ -184,6 +184,19 @@ def test_eval_run_compare_and_sheet(billing_benchmark):
 
 
 @pytest.mark.db
+def test_eval_run_on_one_track_does_not_replace_the_saved_run(billing_benchmark):
+    runner.invoke(app, ["eval", "run", str(billing_benchmark)])
+    saved = billing_benchmark / "results" / "grep.json"
+    before = saved.read_text()
+    saved.write_text(before + "\n")
+
+    result = runner.invoke(app, ["eval", "run", str(billing_benchmark), "--track", "curated"])
+
+    assert result.exit_code == 0, result.output
+    assert saved.read_text() == before + "\n"
+
+
+@pytest.mark.db
 def test_eval_run_refuses_an_unknown_retriever(billing_benchmark):
     result = runner.invoke(app, ["eval", "run", str(billing_benchmark), "-R", "magic"])
 
