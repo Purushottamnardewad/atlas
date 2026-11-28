@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +14,18 @@ class Settings(BaseSettings):
     # only used by openai:<model>. any server with the same API works
     embedding_base_url: str = "https://api.openai.com/v1"
     embedding_api_key: str | None = None
+
+    # the Claude model that writes answers, and how hard it thinks (low, medium,
+    # high, ...). leaving effort empty uses the model's own default
+    answer_model: str = "claude-opus-5-5"
+    answer_effort: str | None = None
+    # read under the name the Anthropic SDK uses, so one line in .env is enough
+    anthropic_api_key: str | None = Field(
+        default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY", "ATLAS_ANTHROPIC_API_KEY")
+    )
+    # questions whose closest chunk is further away than this get no answer.
+    # empty picks the value tuned for the embedder, see atlas.answer.pipeline
+    min_similarity: float | None = None
 
 
 @lru_cache

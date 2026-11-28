@@ -5,6 +5,9 @@ import psycopg
 import typer
 
 from atlas import __version__
+from atlas.answer.claude import ClaudeGenerator, GeneratorError, cost
+from atlas.answer.model import AMBIGUOUS, Answer
+from atlas.answer.pipeline import build_answerer
 from atlas.config import get_settings
 from atlas.db import connect, migrate
 from atlas.embedding import Embedder, EmbedderError, get_embedder
@@ -340,6 +343,109 @@ def search(
     for hit in hits:
         symbol = found[hit.symbol_id]
         typer.echo(f"{symbol.kind:<8} {symbol.qualified_name}  {symbol.location}")
+
+
+_MODEL = typer.Option(None, "--model", "-m", help="Claude model. Default: ATLAS_ANSWER_MODEL.")
+
+
+def _build_generator(model: str | None) -> ClaudeGenerator:
+    settings = get_settings()
+    try:
+        return ClaudeGenerator(
+            model or settings.answer_model,
+            api_key=settings.anthropic_api_key,
+            effort=settings.answer_effort,
+        )
+    except GeneratorError as exc:
+        raise _fail(str(exc)) from exc
+
+
+@app.command()
+def ask(
+    question: str = typer.Argument(..., help="A question about the code, in plain words."),
+    repo: str = _REPO,
+    mode: str = typer.Option(
+        "auto", "--mode", help="search, impact, or auto to let the question decide."
+    ),
+    model: str = _MODEL,
+    retriever: str = typer.Option("hybrid", "--retriever", "-R", help="How to search."),
+    embedder: str = _EMBEDDER,
+) -> None:
+    """Answer a question about the code, with citations that have been checked.
+
+    "Where is X done" is answered from a search. "What depends on X" is
+    answered from the call graph. Either way every file:line in the answer was
+    verified against the repo, and statements that failed are left out.
+    """
+    generator = _build_generator(model)
+    with _connect() as conn:
+        try:
+            target = queries.get_repo(conn, repo)
+            answerer = build_answerer(
+                _retrieval_context(conn, target.id, embedder),
+                generator,
+                retriever=retriever,
+                min_similarity=get_settings().min_similarity,
+            )
+            answer = answerer.ask(question, mode)
+        except (LookupError, ValueError, EmbedderError, StaleIndex, GeneratorError) as exc:
+            raise _fail(str(exc)) from exc
+    _print_answer(answer)
+
+
+def _print_answer(answer: Answer) -> None:
+    if answer.target:
+        direct = sum(1 for d in answer.dependents if d.distance == 1)
+        typer.echo(
+            f"{answer.target.kind} {answer.target.qualified_name}  {answer.target.location}\n"
+            f"{direct} direct dependents, {len(answer.dependents)} within reach."
+            " `atlas impact` lists them.\n"
+        )
+    if not answer.answered:
+        typer.echo(f"No answer: {answer.detail}")
+        if answer.reason == AMBIGUOUS:
+            for hit in answer.candidates[:20]:
+                typer.echo(f"  {hit.kind:<8} {hit.qualified_name}  {hit.location}")
+        return
+    if not answer.claims:
+        typer.echo(answer.detail)
+        return
+
+    sources: list[str] = []
+    labels: dict[str, str] = {}
+    for claim in answer.claims:
+        marks = []
+        for citation in claim.citations:
+            if citation.location not in sources:
+                sources.append(citation.location)
+                # the end of the qualified name is enough next to the path
+                labels[citation.location] = ", ".join(
+                    ".".join(name.split(".")[-2:]) for name in citation.symbols
+                )
+            marks.append(f"[{sources.index(citation.location) + 1}]")
+        typer.echo(f"{claim.text} {''.join(marks)}")
+        if claim.unsupported:
+            names = ", ".join(claim.unsupported)
+            typer.secho(f"  check this one: the cited lines do not mention {names}", fg="yellow")
+    typer.echo("")
+    for number, location in enumerate(sources, start=1):
+        typer.echo(f"[{number}] {location}  {labels[location]}")
+    typer.echo("")
+    if answer.dropped:
+        count = len(answer.dropped)
+        typer.echo(
+            f"{count} statement{'s' if count != 1 else ''} left out:"
+            " the citation could not be verified."
+        )
+    if answer.detail:
+        typer.echo(f"Not covered: {answer.detail}")
+    spent = cost(answer.model, answer.usage)
+    price = f", ${spent:.3f}" if spent is not None else ""
+    typer.secho(
+        f"{answer.model}, {answer.usage.calls} call{'s' if answer.usage.calls != 1 else ''},"
+        f" {answer.usage.input_tokens:,} tokens in, {answer.usage.output_tokens:,} out{price}",
+        dim=True,
+    )
 
 
 _BENCHMARK = typer.Argument(..., help="Benchmark folder, e.g. benchmarks/django-5.1")
