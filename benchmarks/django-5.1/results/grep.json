@@ -2,7 +2,7 @@
  "benchmark": "django-5.1",
  "commit": "373cb3037fe4e67adbac9ac43340391e859aa957",
  "retriever": "grep",
- "seconds_per_query": 0.0852,
+ "seconds_per_query": 0.0858,
  "results": [
   {
    "id": "url-resolve",
