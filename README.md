@@ -36,7 +36,7 @@ Work in progress. Python repositories first, TypeScript after.
 - [x] Python parsing and symbol graph
 - [x] Eval harness and baselines
 - [x] Chunking, embeddings, hybrid retrieval
-- [ ] Impact analysis
+- [x] Impact analysis
 - [ ] Grounded answers with verified citations
 - [ ] API
 - [ ] Web UI
@@ -68,20 +68,22 @@ uv sync --extra local
 ```console
 $ git clone --depth 1 --branch 5.1 https://github.com/django/django
 $ uv run atlas index django
-django: indexed in 24.3s
-  files    2788 seen, 2788 parsed, 0 unchanged, 0 removed
-           1 with syntax errors (indexed as far as possible)
-  symbols  42367
-  chunks   44162
-  imports  14224 edges
-  inherits 8753 edges
-  calls    83091 edges (48194 high, 16165 medium, 18732 low)
-  call sites  166763: 78454 linked to code in this repo, 53199 external, 28618 ambiguous, 6492 unresolved
+django: indexed in 37.3s
+  files       2788 seen, 2788 parsed, 0 unchanged, 0 removed
+              1 with syntax errors (indexed as far as possible)
+  symbols     42367
+  chunks      44162
+  imports     14229 edges
+  inherits    8756 edges
+  calls       82138 edges (48404 high, 19003 medium, 14731 low)
+  references  32155 edges (25944 high, 6211 medium)
+  call sites  166756: 78496 linked to code in this repo, 61908 external, 21203 ambiguous, 5149 unresolved
 ```
 
 Files come from `git ls-files`, so anything in `.gitignore` is skipped. Running it again
 only re-parses files whose content hash changed (about a second on Django when nothing
-did).
+did). Chunks whose text comes out the same keep their embeddings, so editing one function
+in a large file means re-embedding one chunk.
 
 Then poke at the graph. These are from [httpx](https://github.com/encode/httpx):
 
@@ -103,8 +105,42 @@ calls:
   high   httpx._client.Client._transport_for_url  httpx/_client.py:1005
   high   httpx._exceptions.request_context  httpx/_client.py:1013
   high   httpx._client.BoundSyncStream  httpx/_client.py:1019
-  low    httpx._models.Cookies.extract_cookies  httpx/_client.py:1022
+  medium httpx._transports.base.BaseTransport.handle_request  httpx/_client.py:1014
+  medium httpx._models.Cookies.extract_cookies  httpx/_client.py:1022
 ```
+
+## What depends on this
+
+```console
+$ uv run atlas impact django.utils.http.url_has_allowed_host_and_scheme --depth 2
+function django.utils.http.url_has_allowed_host_and_scheme  django/utils/http.py:242-269
+direct:
+  high   imports django.contrib.auth.views  django/contrib/auth/views.py:24
+  high   calls   django.contrib.auth.views.RedirectURLMixin.get_redirect_url  django/contrib/auth/views.py:48
+  high   imports django.views.i18n  django/views/i18n.py:12
+  high   calls   django.views.i18n.set_language  django/views/i18n.py:44
+  ...
+2 steps away:
+  high   django.conf.urls.i18n  django/conf/urls/i18n.py:5  (imports django.views.i18n.set_language)
+  high   django.contrib.auth.views.RedirectURLMixin.get_success_url  django/contrib/auth/views.py:41  (calls django.contrib.auth.views.RedirectURLMixin.get_redirect_url)
+  medium django.contrib.auth.views.LoginView.get_context_data  django/contrib/auth/views.py:116  (calls django.contrib.auth.views.RedirectURLMixin.get_redirect_url)
+  ...
+16 symbols in 5 files, 9 in tests
+```
+
+`impact` walks the graph backwards from a symbol: what calls it, what mentions it, what
+inherits from it, what imports it, then what depends on those. A few rules keep the
+answer honest:
+
+- Every dependent carries the confidence of the **weakest edge on its path**. One guess
+  anywhere in a chain makes the whole chain a guess. `--confidence` sets the weakest
+  link to accept (the default leaves out name-only matches).
+- A class stands for its methods, and callers of a class count as dependents of its
+  `__init__`, since nobody calls `__init__` by name.
+- A property's getter and setter are one thing. So are other names defined twice in
+  one place.
+- The walk stops at a module that imports the symbol. Following on to everything that
+  imports that module would be most of the repo.
 
 ## Searching
 
@@ -154,23 +190,34 @@ about half of the top ten. The `-all` variants (`keyword-all`, `vector-all`,
 
 ## How the call graph is built
 
-Python can't be resolved exactly without running it, so every call edge records how it
-was found instead of pretending to be certain:
+Python can't be resolved exactly without running it, so every edge records how it was
+found instead of pretending to be certain:
 
 | Confidence | Meaning |
 |---|---|
 | `high` | The name was followed through scopes and imports (including re-exports and `import *`) to a definition, or the method is defined on the class `self` belongs to. |
-| `medium` | Needed inheritance, or a receiver type that was inferred from an annotation, `x = Thing()` or `with Thing() as x`. |
+| `medium` | Needed inheritance, or a type that was worked out for the receiver (see below). |
 | `low` | Receiver unknown. Only the method name matched, and at most three methods in the repo have that name. |
 
-Calls into the standard library and third-party packages produce no edge. Name-only
-matching is skipped for names that builtin types also have (`join`, `items`, `get`, ...),
-because `x.join()` is almost always a string and not the one class in the repo that
-happens to define `join`.
+There are four kinds of edge: `calls`, `imports`, `inherits`, and `references` for a name
+that is read without being called: a class in a type annotation, a function passed as a
+callback, a property being read or assigned.
 
-Things it does not do yet: types of instance attributes (`self.session.send()`), return
-types, and references that aren't calls (a function passed as a callback). Those go in
-with the impact-analysis work, where they can be measured.
+Where the receiver of a call is not a plain name, its type is worked out from what the
+code says, never by running anything:
+
+- an annotation on a parameter or variable, `x = Thing()`, `with Thing() as x`
+- an instance attribute, from `self.session = Session()` in a method, a class-level
+  `session: Session`, or `self.client = client` where the parameter is annotated
+- a function's return annotation, or what every `return` in it constructs when there is
+  none. That carries through chains: in `make_client().get(url).json()` each step is
+  resolved from what the previous one returns.
+
+Calls into the standard library and third-party packages produce no edge, and when a
+receiver is known to be an outside type no guess is made. Name-only matching is skipped
+for names that builtin types also have (`join`, `items`, `get`, ...), because `x.join()`
+is almost always a string and not the one class in the repo that happens to define
+`join`.
 
 ### How I checked it
 
@@ -182,8 +229,8 @@ with the impact-analysis work, where they can be measured.
   are a decorated classmethod where jedi stops at the decorator), all 475 `medium` ones,
   and 112 of the 116 `low` ones it could resolve.
 
-That is precision on one well-typed library. It says nothing about recall yet, which is
-what the eval harness is for.
+That was a check of the edges Atlas has. Whether it has all the edges it should is
+measured separately, under [Dependency graph](#dependency-graph) below.
 
 ## Benchmark
 
@@ -283,6 +330,73 @@ compare`) for anything called a difference:
 Each query takes about 35 ms for keyword, 30 ms for vector and 110 ms for hybrid on a
 laptop, including embedding the question.
 
+### Dependency graph
+
+"What depends on this" is only as good as the graph, so the graph is measured too. For
+each symbol, [jedi](https://github.com/davidhalter/jedi) is asked for every reference
+to it anywhere in the repo, and the symbols those references sit in are its dependents.
+Atlas' direct dependents are compared with that list. This is done for all 404
+functions, methods and classes in httpx (2,520 dependents) and a random 400 from Django
+(1,866 dependents). Test code and dunder methods are not used as targets.
+
+The graph was built up in steps, each switched on in turn:
+
+| | httpx precision | httpx recall | Django precision | Django recall |
+|---|---|---|---|---|
+| calls, imports, inheritance | 0.88 | 0.64 | 0.82 | 0.84 |
+| + references that aren't calls | 0.91 | 0.93 | 0.84 | 0.94 |
+| + instance attribute types | 0.91 | 0.94 | 0.84 | 0.95 |
+| + return types | 0.91 | 0.95 | 0.84 | 0.95 |
+
+And the final graph by how sure the edges are, with 95% intervals:
+
+| Edges counted | httpx precision | httpx recall | Django precision | Django recall |
+|---|---|---|---|---|
+| `high` | 1.00 [1.00, 1.00] | 0.68 [0.56, 0.77] | 1.00 [0.99, 1.00] | 0.59 [0.45, 0.75] |
+| `high` + `medium` | 0.96 [0.91, 0.98] | 0.94 [0.92, 0.97] | 0.99 [0.99, 1.00] | 0.92 [0.85, 0.96] |
+| all | 0.91 [0.85, 0.96] | 0.95 [0.93, 0.97] | 0.84 [0.69, 0.96] | 0.95 [0.92, 0.98] |
+
+What this says:
+
+- **Calls alone miss a lot.** About 30% of httpx's dependents and 10% of Django's are
+  not calls: type annotations, properties, callbacks, a class mentioned on the way to a
+  method. Adding them is worth far more than either kind of type inference. httpx gains
+  more because it is fully annotated and every annotation is a reference.
+- **`high` + `medium` is the setting to trust**: nearly everything it reports is
+  confirmed, and it finds 92 to 94% of what jedi finds. It is the default for `impact`.
+- **Name-only matches buy one to three points of recall and cost precision**, on Django
+  especially, where one popular method name can add dozens of wrong callers.
+- **Methods are where it is weakest** (recall 0.88 and 0.90, against 0.93 to 1.00 for
+  functions and classes), because a method call needs the receiver's type.
+
+Precision here is a lower bound, because jedi misses things too. I read a random sample
+of the dependents Atlas reports and jedi doesn't: 33 of 40 on httpx and 17 of 22 on
+Django were correct, typically `Book.objects.aggregate(...)`, which jedi cannot follow
+through Django's manager. All 12 wrong ones were `low` confidence.
+
+Two things about jedi nearly spoiled the measurement and are worth knowing if you use it
+this way. It stops after parsing 30 files that contain a name, so references to anything
+popular were silently cut short, and Django precision looked like 0.55. With that
+lifted, the parser underneath started dropping files from its cache after 600, which
+makes jedi fail outright on widely used names. That lost a third of the Django sample,
+the popular third, and what was left looked like 0.96 precision and 0.99 recall. Both
+limits are lifted in `atlas eval impact-gold`, and skipped symbols are now reported
+instead of dropped.
+
+```bash
+uv run atlas eval impact benchmarks/httpx
+uv run atlas eval impact benchmarks/django-5.1
+```
+
+### Graph expansion: tried, not kept
+
+The plan was to widen search results along the graph: add the callers and callees of
+the top hits. On the dev questions it moved one or two more answers into the top 10 and
+pushed the best answer down the list. Curated questions came out about even, commit
+questions clearly worse (mrr 0.47 to 0.42 in the best setting, 0.28 in the worst).
+Neighbours of a good hit are related code, and related code is exactly what crowds out
+the right answer. It is not in the retriever.
+
 ### Running it
 
 ```bash
@@ -330,6 +444,7 @@ src/atlas/
     python.py         tree-sitter extractor for Python
   graph/
     resolver.py       references -> edges, across the whole repo
+    impact.py         what depends on a symbol
     queries.py        symbol search, callers, callees
   indexing/
     discover.py       file listing, content hashes, module names
@@ -351,11 +466,13 @@ src/atlas/
     metrics.py        hit@k, mrr, bootstrap intervals
     runner.py         run a retriever, score it, save the run
     mine.py           questions from fix commits
+    impact.py         dependents according to jedi, and scoring against them
   db/
     migrate.py        small SQL migration runner
     migrations/       numbered .sql files
 benchmarks/
-  django-5.1/         questions, gold answers, saved baseline runs
+  django-5.1/         questions, gold answers, saved runs, impact gold
+  httpx/              impact gold
 tests/
 ```
 
