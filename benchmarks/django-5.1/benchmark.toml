@@ -1,0 +1,14 @@
+name = "django-5.1"
+repo = "https://github.com/django/django"
+# tag 5.1. line numbers and gold answers are only valid at this commit
+commit = "373cb3037fe4e67adbac9ac43340391e859aa957"
+
+[[track]]
+name = "curated"
+file = "curated.toml"
+description = "Questions of the kind someone new to the codebase asks, worded without the name of the function that answers them."
+
+[[track]]
+name = "commits"
+file = "commits.jsonl"
+description = "Subjects of ticket-fixing commits made between the 5.1 and 5.2 releases. The gold answers are the functions each commit changed, limited to ones that already existed in 5.1."

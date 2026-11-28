@@ -1,0 +1,787 @@
+# Curated questions about Django 5.1.
+#
+# Each one is the kind of thing you'd ask when you land in the codebase for the
+# first time: where does X happen, how is Y done. The rule when writing them
+# was not to use the name of the function that answers the question, because
+# then grep wins by definition. `atlas eval check` enforces that.
+#
+# gold lists the qualified names that count as the answer. More than one means
+# the job is split between them and finding either is fine.
+
+# -- request handling --------------------------------------------------------
+
+[[question]]
+id = "url-resolve"
+area = "http"
+question = "Where is the path of an incoming request matched against the URL patterns to pick a view?"
+gold = ["django.urls.resolvers.URLResolver.resolve"]
+
+[[question]]
+id = "middleware-chain"
+area = "http"
+question = "Where is the middleware stack assembled when the server starts up?"
+gold = ["django.core.handlers.base.BaseHandler.load_middleware"]
+
+[[question]]
+id = "view-call"
+area = "http"
+question = "Where is the view function actually called, and its return value checked to be a response?"
+gold = ["django.core.handlers.base.BaseHandler._get_response"]
+
+[[question]]
+id = "exception-to-response"
+area = "http"
+question = "Where does an exception raised inside a view get converted into a 404, 403 or 500 response?"
+gold = ["django.core.handlers.exception.response_for_exception"]
+
+[[question]]
+id = "allowed-hosts"
+area = "http"
+question = "Where is the Host header of a request checked against the list of permitted hostnames?"
+gold = ["django.http.request.HttpRequest.get_host", "django.http.request.validate_host"]
+
+[[question]]
+id = "multipart-parse"
+area = "http"
+question = "Where is a multipart form submission split into regular fields and uploaded files?"
+gold = ["django.http.multipartparser.MultiPartParser._parse"]
+
+[[question]]
+id = "signed-cookie-read"
+area = "http"
+question = "How does a request read back a cookie whose value was cryptographically signed?"
+gold = ["django.http.request.HttpRequest.get_signed_cookie"]
+
+[[question]]
+id = "append-slash"
+area = "http"
+question = "Where is it decided that a URL missing its trailing slash should be redirected?"
+gold = ["django.middleware.common.CommonMiddleware.should_redirect_with_slash"]
+
+[[question]]
+id = "not-modified"
+area = "http"
+question = "Where does Django decide to answer 304 Not Modified based on the ETag and last-modified headers?"
+gold = ["django.utils.cache.get_conditional_response"]
+
+[[question]]
+id = "gzip"
+area = "http"
+question = "Where are response bodies compressed before they are sent to the browser?"
+gold = ["django.middleware.gzip.GZipMiddleware.process_response"]
+
+[[question]]
+id = "https-redirect"
+area = "http"
+question = "Where are plain HTTP requests redirected to HTTPS?"
+gold = ["django.middleware.security.SecurityMiddleware.process_request"]
+
+[[question]]
+id = "file-download-headers"
+area = "http"
+question = "Where are the content type and content disposition worked out when a file is returned as a response?"
+gold = ["django.http.response.FileResponse.set_headers"]
+
+[[question]]
+id = "asgi-body"
+area = "http"
+question = "Where is the request body received from the ASGI server and spooled to a temporary file?"
+gold = ["django.core.handlers.asgi.ASGIHandler.read_body"]
+
+[[question]]
+id = "url-reverse"
+area = "http"
+question = "How is a URL string built from a view name and its arguments?"
+gold = ["django.urls.base.reverse", "django.urls.resolvers.URLResolver._reverse_with_prefix"]
+
+[[question]]
+id = "route-syntax"
+area = "http"
+question = "Where are the angle-bracket parameters of a URL route turned into a regular expression?"
+gold = ["django.urls.resolvers._route_to_regex"]
+
+[[question]]
+id = "body-size-limit"
+area = "http"
+question = "Where is a request refused because its payload is larger than the configured maximum?"
+gold = ["django.http.request.HttpRequest.body"]
+
+[[question]]
+id = "safe-redirect-target"
+area = "http"
+question = "How does Django check that the page to go to after logging in does not point at another site?"
+gold = ["django.utils.http.url_has_allowed_host_and_scheme"]
+
+[[question]]
+id = "debug-hide-secrets"
+area = "http"
+question = "Where are passwords and secret keys blanked out on the debug error page?"
+gold = ["django.views.debug.SafeExceptionReporterFilter.cleanse_setting"]
+
+[[question]]
+id = "cbv-dispatch"
+area = "http"
+question = "Where does a class-based view pick the handler method for the HTTP verb of the request?"
+gold = ["django.views.generic.base.View.dispatch"]
+
+[[question]]
+id = "fetch-or-404"
+area = "http"
+question = "Which helper fetches a single object and raises a page-not-found error when there is none?"
+gold = ["django.shortcuts.get_object_or_404"]
+
+# -- csrf and signing --------------------------------------------------------
+
+[[question]]
+id = "csrf-compare"
+area = "security"
+question = "Where is the CSRF token submitted with a form compared with the secret kept in the cookie or session?"
+gold = ["django.middleware.csrf.CsrfViewMiddleware._check_token", "django.middleware.csrf._does_token_match"]
+
+[[question]]
+id = "csrf-origin"
+area = "security"
+question = "Where is the Origin header of an unsafe request checked against the trusted origins?"
+gold = ["django.middleware.csrf.CsrfViewMiddleware._origin_verified"]
+
+[[question]]
+id = "csrf-unmask"
+area = "security"
+question = "How is the per-request masking of a CSRF token undone to get the underlying secret?"
+gold = ["django.middleware.csrf._unmask_cipher_token"]
+
+[[question]]
+id = "signature-too-old"
+area = "security"
+question = "Where is a signed value rejected because it was signed too long ago?"
+gold = ["django.core.signing.TimestampSigner.unsign"]
+
+[[question]]
+id = "timing-safe-compare"
+area = "security"
+question = "Which helper compares two secrets without leaking how many characters matched through timing?"
+gold = ["django.utils.crypto.constant_time_compare"]
+
+[[question]]
+id = "email-header-injection"
+area = "security"
+question = "Where are line breaks in email header values rejected to stop header injection?"
+gold = ["django.core.mail.message.forbid_multi_line_headers"]
+
+# -- authentication ----------------------------------------------------------
+
+[[question]]
+id = "pbkdf2-hash"
+area = "auth"
+question = "Where is a raw password turned into the PBKDF2 hash string that gets stored?"
+gold = ["django.contrib.auth.hashers.PBKDF2PasswordHasher.encode"]
+
+[[question]]
+id = "password-rehash"
+area = "auth"
+question = "Where is a stored password hash upgraded to the current algorithm after the user enters the right password?"
+gold = ["django.contrib.auth.hashers.check_password", "django.contrib.auth.hashers.verify_password"]
+
+[[question]]
+id = "password-too-short"
+area = "auth"
+question = "Where is a new password rejected for not having enough characters?"
+gold = ["django.contrib.auth.password_validation.MinimumLengthValidator.validate"]
+
+[[question]]
+id = "password-like-username"
+area = "auth"
+question = "Where is a password rejected for being too close to the person's username or email address?"
+gold = ["django.contrib.auth.password_validation.UserAttributeSimilarityValidator.validate"]
+
+[[question]]
+id = "reset-link-check"
+area = "auth"
+question = "How is the token in a password reset link verified when the user clicks it?"
+gold = ["django.contrib.auth.tokens.PasswordResetTokenGenerator.check_token"]
+
+[[question]]
+id = "reset-link-single-use"
+area = "auth"
+question = "What makes a password reset link stop working once the password has been changed?"
+gold = ["django.contrib.auth.tokens.PasswordResetTokenGenerator._make_hash_value"]
+
+[[question]]
+id = "session-on-sign-in"
+area = "auth"
+question = "Where is the user's id written into the session when they sign in?"
+gold = ["django.contrib.auth.login"]
+
+[[question]]
+id = "sessions-dropped-on-password-change"
+area = "auth"
+question = "Where is a session treated as invalid because the user's password changed since it was created?"
+gold = ["django.contrib.auth.get_user"]
+
+[[question]]
+id = "permission-across-backends"
+area = "auth"
+question = "Where is every authentication backend asked whether a user holds a given permission?"
+gold = ["django.contrib.auth.models._user_has_perm"]
+
+[[question]]
+id = "credentials-check-db"
+area = "auth"
+question = "Where does the default backend look up a user by username and verify the password?"
+gold = ["django.contrib.auth.backends.ModelBackend.authenticate"]
+
+[[question]]
+id = "backends-tried-in-order"
+area = "auth"
+question = "Where are the configured authentication backends tried one after another with the supplied credentials?"
+gold = ["django.contrib.auth.authenticate"]
+
+[[question]]
+id = "anonymous-to-sign-in-page"
+area = "auth"
+question = "Where does the access-control decorator send a visitor who fails the check to the sign-in page?"
+gold = ["django.contrib.auth.decorators.user_passes_test"]
+
+[[question]]
+id = "default-permissions-created"
+area = "auth"
+question = "Where are the add, change, delete and view permission rows created for each model after migrating?"
+gold = ["django.contrib.auth.management.create_permissions"]
+
+[[question]]
+id = "reset-email-recipients"
+area = "auth"
+question = "Which accounts are sent a password reset email for a given address?"
+gold = ["django.contrib.auth.forms.PasswordResetForm.get_users"]
+
+[[question]]
+id = "store-hashed-password"
+area = "auth"
+question = "Where is a user's raw password hashed and put on the user object?"
+gold = ["django.contrib.auth.base_user.AbstractBaseUser.set_password"]
+
+# -- sessions ----------------------------------------------------------------
+
+[[question]]
+id = "session-cookie-out"
+area = "sessions"
+question = "Where is the session cookie attached to the outgoing response?"
+gold = ["django.contrib.sessions.middleware.SessionMiddleware.process_response"]
+
+[[question]]
+id = "session-serialize"
+area = "sessions"
+question = "How is the session dictionary turned into the signed string that gets stored?"
+gold = ["django.contrib.sessions.backends.base.SessionBase.encode"]
+
+[[question]]
+id = "session-cleanup"
+area = "sessions"
+question = "Where are expired session rows deleted from the database?"
+gold = ["django.contrib.sessions.backends.db.SessionStore.clear_expired"]
+
+[[question]]
+id = "session-new-key-same-data"
+area = "sessions"
+question = "How does a session get a fresh identifier while keeping the data it already holds?"
+gold = ["django.contrib.sessions.backends.base.SessionBase.cycle_key"]
+
+# -- orm ---------------------------------------------------------------------
+
+[[question]]
+id = "queryset-evaluated"
+area = "orm"
+question = "Where does a queryset hit the database and keep the rows the first time it is evaluated?"
+gold = ["django.db.models.query.QuerySet._fetch_all"]
+
+[[question]]
+id = "lookup-split"
+area = "orm"
+question = "Where is a filter keyword such as author__name__icontains broken into the field path and the comparison to apply?"
+gold = ["django.db.models.sql.query.Query.solve_lookup_type"]
+
+[[question]]
+id = "joins-for-relations"
+area = "orm"
+question = "Where are the table joins needed to follow a relation across models computed?"
+gold = ["django.db.models.sql.query.Query.setup_joins"]
+
+[[question]]
+id = "select-statement"
+area = "orm"
+question = "Where is the final SELECT statement string put together?"
+gold = ["django.db.models.sql.compiler.SQLCompiler.as_sql"]
+
+[[question]]
+id = "insert-in-batches"
+area = "orm"
+question = "Where are objects split into groups when many rows are inserted at once?"
+gold = ["django.db.models.query.QuerySet._batched_insert"]
+
+[[question]]
+id = "create-race"
+area = "orm"
+question = "How is the race handled when two processes both try to create the same row because neither found it?"
+gold = ["django.db.models.query.QuerySet.get_or_create"]
+
+[[question]]
+id = "insert-or-update"
+area = "orm"
+question = "Where does saving a model instance choose between an INSERT and an UPDATE?"
+gold = ["django.db.models.base.Model._save_table"]
+
+[[question]]
+id = "cascade-gather"
+area = "orm"
+question = "Where are the related objects that have to go too gathered before something is deleted?"
+gold = ["django.db.models.deletion.Collector.collect"]
+
+[[question]]
+id = "prefetch-one-query"
+area = "orm"
+question = "Where are the related objects for a whole list of instances loaded with one extra query and attached to them?"
+gold = ["django.db.models.query.prefetch_one_level"]
+
+[[question]]
+id = "atomic-leave"
+area = "orm"
+question = "Where is a transaction committed or rolled back on leaving an atomic block?"
+gold = ["django.db.transaction.Atomic.__exit__"]
+
+[[question]]
+id = "after-commit-callbacks"
+area = "orm"
+question = "Where are the callbacks that were registered to run after a successful commit executed?"
+gold = ["django.db.backends.base.base.BaseDatabaseWrapper.run_and_clear_commit_hooks"]
+
+[[question]]
+id = "old-connections"
+area = "orm"
+question = "Where are database connections that are broken or past their maximum age closed between requests?"
+gold = ["django.db.backends.base.base.BaseDatabaseWrapper.close_if_unusable_or_obsolete"]
+
+[[question]]
+id = "unique-validation"
+area = "orm"
+question = "Where does model validation query the database to make sure unique fields are not duplicated?"
+gold = ["django.db.models.base.Model._perform_unique_checks"]
+
+[[question]]
+id = "deferred-field-read"
+area = "orm"
+question = "What runs when code reads a model field that was left out of the original query?"
+gold = ["django.db.models.query_utils.DeferredAttribute.__get__"]
+
+[[question]]
+id = "conditions-and-or"
+area = "orm"
+question = "Where are two query condition objects merged with AND or OR?"
+gold = ["django.db.models.query_utils.Q._combine"]
+
+[[question]]
+id = "aggregate-query"
+area = "orm"
+question = "Where is the query that computes aggregate values such as counts and sums built?"
+gold = ["django.db.models.sql.query.Query.get_aggregation"]
+
+[[question]]
+id = "slice-to-limit"
+area = "orm"
+question = "Where does slicing a queryset become LIMIT and OFFSET?"
+gold = ["django.db.models.sql.query.Query.set_limits", "django.db.models.query.QuerySet.__getitem__"]
+
+[[question]]
+id = "model-class-creation"
+area = "orm"
+question = "Where are the fields declared on a model class collected and attached when the class is created?"
+gold = ["django.db.models.base.ModelBase.__new__"]
+
+[[question]]
+id = "string-relation-resolved"
+area = "orm"
+question = "How is a relation declared with the model's name as a string hooked up once that model has been loaded?"
+gold = ["django.apps.registry.Apps.lazy_model_operation"]
+
+[[question]]
+id = "signal-receivers-called"
+area = "orm"
+question = "Where are the receivers connected to a signal called?"
+gold = ["django.dispatch.dispatcher.Signal.send", "django.dispatch.dispatcher.Signal.send_robust"]
+
+[[question]]
+id = "rows-to-instances"
+area = "orm"
+question = "Where are database rows turned into model instances while a queryset is iterated?"
+gold = ["django.db.models.query.ModelIterable.__iter__"]
+
+[[question]]
+id = "order-by-clause"
+area = "orm"
+question = "Where is the ORDER BY part of a query worked out?"
+gold = ["django.db.models.sql.compiler.SQLCompiler.get_order_by"]
+
+[[question]]
+id = "upload-path"
+area = "orm"
+question = "Where is the storage path of an uploaded file computed from the field's upload_to setting?"
+gold = ["django.db.models.fields.files.FileField.generate_filename"]
+
+[[question]]
+id = "timestamp-on-save"
+area = "orm"
+question = "Where do date fields get set to the current time automatically when a row is saved?"
+gold = ["django.db.models.fields.DateField.pre_save", "django.db.models.fields.DateTimeField.pre_save"]
+
+[[question]]
+id = "foreign-key-read"
+area = "orm"
+question = "What runs when a foreign key attribute is read on an instance and the related object is not loaded yet?"
+gold = ["django.db.models.fields.related_descriptors.ForwardManyToOneDescriptor.__get__"]
+
+[[question]]
+id = "sql-timing-log"
+area = "orm"
+question = "Where are executed SQL statements and how long they took recorded for debugging?"
+gold = ["django.db.backends.utils.CursorDebugWrapper.debug_sql"]
+
+[[question]]
+id = "page-number-check"
+area = "orm"
+question = "Where is a requested page number checked to be a whole number within the available range?"
+gold = ["django.core.paginator.Paginator.validate_number"]
+
+# -- migrations --------------------------------------------------------------
+
+[[question]]
+id = "model-changes-detected"
+area = "migrations"
+question = "Where is the difference between the current models and the state described by existing migrations computed?"
+gold = ["django.db.migrations.autodetector.MigrationAutodetector._detect_changes"]
+
+[[question]]
+id = "migration-graph"
+area = "migrations"
+question = "Where is the dependency graph of migrations built from the files on disk and the applied records?"
+gold = ["django.db.migrations.loader.MigrationLoader.build_graph"]
+
+[[question]]
+id = "migration-run-and-record"
+area = "migrations"
+question = "Where is a single migration run forwards and then marked as applied?"
+gold = ["django.db.migrations.executor.MigrationExecutor.apply_migration"]
+
+[[question]]
+id = "field-rename-detected"
+area = "migrations"
+question = "How does makemigrations work out that a field was renamed instead of removed and added?"
+gold = ["django.db.migrations.autodetector.MigrationAutodetector.generate_renamed_fields"]
+
+[[question]]
+id = "operations-collapsed"
+area = "migrations"
+question = "Where are consecutive migration operations collapsed into fewer equivalent ones?"
+gold = ["django.db.migrations.optimizer.MigrationOptimizer.optimize_inner"]
+
+[[question]]
+id = "add-column-sql"
+area = "migrations"
+question = "Where is the ALTER TABLE statement for adding a new column generated?"
+gold = ["django.db.backends.base.schema.BaseDatabaseSchemaEditor.add_field"]
+
+[[question]]
+id = "sqlite-table-rebuild"
+area = "migrations"
+question = "How does the SQLite backend change a table that it cannot alter in place?"
+gold = ["django.db.backends.sqlite3.schema.DatabaseSchemaEditor._remake_table"]
+
+[[question]]
+id = "migration-file-source"
+area = "migrations"
+question = "Where is the Python source of a new migration file produced?"
+gold = ["django.db.migrations.writer.MigrationWriter.as_string"]
+
+[[question]]
+id = "migration-branches"
+area = "migrations"
+question = "Where are apps that ended up with more than one latest migration spotted?"
+gold = ["django.db.migrations.loader.MigrationLoader.detect_conflicts"]
+
+# -- forms -------------------------------------------------------------------
+
+[[question]]
+id = "form-fields-cleaned"
+area = "forms"
+question = "Where are a form's fields validated one by one and their errors collected?"
+gold = ["django.forms.forms.BaseForm._clean_fields"]
+
+[[question]]
+id = "form-fields-from-model"
+area = "forms"
+question = "Where are form fields generated from the fields of a model?"
+gold = ["django.forms.models.fields_for_model"]
+
+[[question]]
+id = "formset-how-many"
+area = "forms"
+question = "Where does a formset work out how many forms were submitted?"
+gold = ["django.forms.formsets.BaseFormSet.total_form_count"]
+
+[[question]]
+id = "email-address-valid"
+area = "forms"
+question = "Where is an email address checked for a valid part before the @ and a valid domain after it?"
+gold = ["django.core.validators.EmailValidator.__call__"]
+
+[[question]]
+id = "form-values-onto-instance"
+area = "forms"
+question = "Where are a form's validated values copied onto a model instance before it is saved?"
+gold = ["django.forms.models.construct_instance"]
+
+[[question]]
+id = "upload-is-an-image"
+area = "forms"
+question = "Where is an uploaded file verified to really be an image?"
+gold = ["django.forms.fields.ImageField.to_python"]
+
+[[question]]
+id = "small-upload-in-memory"
+area = "forms"
+question = "Where is it decided that a small upload is held in memory rather than written to a temporary file?"
+gold = ["django.core.files.uploadhandler.MemoryFileUploadHandler.handle_raw_input"]
+
+# -- templates ---------------------------------------------------------------
+
+[[question]]
+id = "template-lexing"
+area = "templates"
+question = "Where is template source split into plain text, variable and block tag tokens?"
+gold = ["django.template.base.Lexer.tokenize"]
+
+[[question]]
+id = "dotted-variable"
+area = "templates"
+question = "How does a dotted name in a template get looked up as a dictionary key, an attribute or a list index?"
+gold = ["django.template.base.Variable._resolve_lookup"]
+
+[[question]]
+id = "output-escaped"
+area = "templates"
+question = "Where is a value HTML-escaped just before it becomes part of the rendered output?"
+gold = ["django.template.base.render_value_in_context"]
+
+[[question]]
+id = "child-template-parent"
+area = "templates"
+question = "Where does a child template load its parent and substitute the blocks it overrides?"
+gold = ["django.template.loader_tags.ExtendsNode.render"]
+
+[[question]]
+id = "compiled-templates-kept"
+area = "templates"
+question = "Where are compiled templates kept in memory so they are not read from disk on every render?"
+gold = ["django.template.loaders.cached.Loader.get_template"]
+
+[[question]]
+id = "piped-filters-parsed"
+area = "templates"
+question = "Where is an expression with piped filters and their arguments parsed?"
+gold = ["django.template.base.FilterExpression.__init__"]
+
+[[question]]
+id = "loop-tag"
+area = "templates"
+question = "Where is the loop tag rendered, including the counter values available inside it?"
+gold = ["django.template.defaulttags.ForNode.render"]
+
+# -- admin -------------------------------------------------------------------
+
+[[question]]
+id = "admin-add-edit-form"
+area = "admin"
+question = "Where does the admin handle both displaying and submitting the form for adding or editing an object?"
+gold = ["django.contrib.admin.options.ModelAdmin._changeform_view"]
+
+[[question]]
+id = "admin-search-box"
+area = "admin"
+question = "Where does the admin apply the text typed in the search box to the list of objects?"
+gold = ["django.contrib.admin.options.ModelAdmin.get_search_results"]
+
+[[question]]
+id = "admin-delete-preview"
+area = "admin"
+question = "Where does the admin work out everything that would be removed along with an object, for the confirmation page?"
+gold = ["django.contrib.admin.utils.get_deleted_objects"]
+
+[[question]]
+id = "admin-history-text"
+area = "admin"
+question = "Where is the description of which fields were edited built for the admin history?"
+gold = ["django.contrib.admin.utils.construct_change_message"]
+
+[[question]]
+id = "admin-staff-only"
+area = "admin"
+question = "Where are admin pages wrapped so that only staff members can reach them?"
+gold = ["django.contrib.admin.sites.AdminSite.admin_view"]
+
+[[question]]
+id = "admin-bulk-removal"
+area = "admin"
+question = "Where is the built-in bulk removal action of the admin list page implemented?"
+gold = ["django.contrib.admin.actions.delete_selected"]
+
+# -- cache -------------------------------------------------------------------
+
+[[question]]
+id = "cache-key-parts"
+area = "cache"
+question = "How is the final cache key composed from the prefix, the version and the key the caller passed?"
+gold = ["django.core.cache.backends.base.default_key_func"]
+
+[[question]]
+id = "page-from-cache"
+area = "cache"
+question = "Where is a whole page served from the cache before the view gets to run?"
+gold = ["django.middleware.cache.FetchFromCacheMiddleware.process_request"]
+
+[[question]]
+id = "memory-cache-full"
+area = "cache"
+question = "Where does the in-process memory cache throw out entries when it is full?"
+gold = ["django.core.cache.backends.locmem.LocMemCache._cull"]
+
+[[question]]
+id = "vary-header"
+area = "cache"
+question = "Where are header names added to the Vary header of a response?"
+gold = ["django.utils.cache.patch_vary_headers"]
+
+[[question]]
+id = "file-cache-expiry"
+area = "cache"
+question = "How does the cache that stores entries as files know one has expired?"
+gold = ["django.core.cache.backends.filebased.FileBasedCache._is_expired"]
+
+# -- core and tooling --------------------------------------------------------
+
+[[question]]
+id = "settings-first-load"
+area = "core"
+question = "Where are settings first loaded from the module named in the environment variable?"
+gold = ["django.conf.LazySettings._setup"]
+
+[[question]]
+id = "commands-discovered"
+area = "core"
+question = "Where does the command line tool find the management commands that each installed app provides?"
+gold = ["django.core.management.get_commands"]
+
+[[question]]
+id = "source-file-changed"
+area = "core"
+question = "How does the development server notice that a source file was modified?"
+gold = ["django.utils.autoreload.StatReloader.tick", "django.utils.autoreload.StatReloader.snapshot_files"]
+
+[[question]]
+id = "system-checks-run"
+area = "core"
+question = "Where are the registered system checks executed and their messages gathered?"
+gold = ["django.core.checks.registry.CheckRegistry.run_checks"]
+
+[[question]]
+id = "apps-loaded"
+area = "core"
+question = "Where are the installed applications imported and their models loaded at startup?"
+gold = ["django.apps.registry.Apps.populate"]
+
+[[question]]
+id = "email-to-smtp"
+area = "core"
+question = "Where is an email message actually handed over to the SMTP server?"
+gold = ["django.core.mail.backends.smtp.EmailBackend._send"]
+
+[[question]]
+id = "static-content-hash"
+area = "core"
+question = "Where does a static file get a hash of its content added to its file name?"
+gold = ["django.contrib.staticfiles.storage.HashedFilesMixin.hashed_name"]
+
+[[question]]
+id = "filename-taken"
+area = "core"
+question = "What happens to an uploaded file's name when a file with that name already exists in storage?"
+gold = ["django.core.files.storage.base.Storage.get_available_name"]
+
+[[question]]
+id = "language-chosen"
+area = "core"
+question = "How is the language for a request chosen from the URL, the cookie and the Accept-Language header?"
+gold = ["django.utils.translation.trans_real.get_language_from_request"]
+
+[[question]]
+id = "naive-datetime-zone"
+area = "core"
+question = "Where is a naive datetime given a time zone?"
+gold = ["django.utils.timezone.make_aware"]
+
+[[question]]
+id = "url-friendly-text"
+area = "core"
+question = "Where is text converted into a lowercase, hyphen-separated string that is safe to put in a URL?"
+gold = ["django.utils.text.slugify"]
+
+[[question]]
+id = "test-database-created"
+area = "core"
+question = "Where is the test database created and migrated before the tests run?"
+gold = ["django.db.backends.base.creation.BaseDatabaseCreation.create_test_db"]
+
+[[question]]
+id = "test-in-transaction"
+area = "core"
+question = "How is each test case wrapped in a transaction that is undone afterwards?"
+gold = ["django.test.testcases.TestCase._enter_atomics", "django.test.testcases.TestCase._rollback_atomics"]
+
+[[question]]
+id = "error-email-to-admins"
+area = "core"
+question = "Where are the site administrators emailed when a request ends in a server error?"
+gold = ["django.utils.log.AdminEmailHandler.emit"]
+
+[[question]]
+id = "flash-messages-cookie"
+area = "core"
+question = "Where are one-time notification messages written to a cookie, and what happens to the ones that do not fit?"
+gold = ["django.contrib.messages.storage.cookie.CookieStorage._store"]
+
+[[question]]
+id = "content-type-lookup"
+area = "core"
+question = "Where is the content type record for a model fetched, with the result remembered for next time?"
+gold = ["django.contrib.contenttypes.models.ContentTypeManager.get_for_model"]
+
+[[question]]
+id = "html-tags-removed"
+area = "core"
+question = "Where is markup removed from a string, leaving only its text?"
+gold = ["django.utils.html.strip_tags"]
+
+[[question]]
+id = "static-files-copied"
+area = "core"
+question = "Where are static files copied into the directory they are collected to?"
+gold = ["django.contrib.staticfiles.management.commands.collectstatic.Command.copy_file"]
+
+[[question]]
+id = "fixture-files-located"
+area = "core"
+question = "Where are fixture files located on disk by name when initial data is loaded?"
+gold = ["django.core.management.commands.loaddata.Command.find_fixtures"]
+
+[[question]]
+id = "json-dates-decimals"
+area = "core"
+question = "Where are dates, decimals and UUIDs converted when data is serialized to JSON?"
+gold = ["django.core.serializers.json.DjangoJSONEncoder.default"]
