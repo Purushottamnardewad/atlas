@@ -22,13 +22,19 @@ from pathlib import Path
 import psycopg
 
 from atlas.graph.resolver import FileRow, ImportRow, RefRow, Resolution, Resolver, SymbolRow
+from atlas.indexing.chunker import ChunkDraft, chunk_file
 from atlas.indexing.discover import SourceFile, blob_sha, discover, head_commit
 from atlas.parsing import ParsedFile, parse_python
+from atlas.retrieval.text import is_test_path
 
 PARSERS = {"python": parse_python}
 
 # below this, starting worker processes costs more than it saves
 _PARALLEL_THRESHOLD = 300
+
+# bump when the indexer starts storing something new per file. a repo indexed
+# by an older version gets every file re-parsed on its next run
+INDEX_VERSION = 2
 
 
 class RepoNameTaken(Exception):
@@ -44,6 +50,7 @@ class IndexReport:
     files_removed: int = 0
     files_with_errors: int = 0
     symbols: int = 0
+    chunks: int = 0
     # "calls.high" -> count, straight from the edges table
     edges: Counter = field(default_factory=Counter)
     # how every reference ended up, including the ones that produced no edge.
@@ -64,7 +71,7 @@ def index_repo(
     hashes = {s.path: blob_sha((root / s.path).read_bytes()) for s in sources}
 
     with conn.transaction():
-        repo_id, repo_name = _upsert_repo(conn, root, name)
+        repo_id, repo_name, version = _upsert_repo(conn, root, name)
         report = IndexReport(repo=repo_name, files_seen=len(sources))
 
         known = {
@@ -73,6 +80,9 @@ def index_repo(
                 "select id, path, blob_sha, module from files where repo_id = %s", (repo_id,)
             )
         }
+        if version != INDEX_VERSION:
+            # written by an older indexer: nothing stored can be trusted to be complete
+            known = {path: (file_id, "", module) for path, (file_id, _, module) in known.items()}
         # the module name is part of the check: adding an __init__.py renames
         # every module under that folder without touching their content
         changed = [
@@ -98,8 +108,9 @@ def index_repo(
             report.outcomes = _rebuild_edges(conn, repo_id).outcomes
 
         conn.execute(
-            "update repos set head_commit = %s, indexed_at = now() where id = %s",
-            (head_commit(root), repo_id),
+            "update repos set head_commit = %s, indexed_at = now(), index_version = %s"
+            " where id = %s",
+            (head_commit(root), INDEX_VERSION, repo_id),
         )
         _fill_totals(conn, repo_id, report)
 
@@ -107,8 +118,10 @@ def index_repo(
     return report
 
 
-def _upsert_repo(conn: psycopg.Connection, root: Path, name: str | None) -> tuple[int, str]:
-    row = conn.execute("select id, name from repos where root_path = %s", (str(root),)).fetchone()
+def _upsert_repo(conn: psycopg.Connection, root: Path, name: str | None) -> tuple[int, str, int]:
+    row = conn.execute(
+        "select id, name, index_version from repos where root_path = %s", (str(root),)
+    ).fetchone()
     wanted = name or (row[1] if row else root.name)
     clash = conn.execute(
         "select root_path from repos where name = %s and root_path <> %s", (wanted, str(root))
@@ -121,24 +134,25 @@ def _upsert_repo(conn: psycopg.Connection, root: Path, name: str | None) -> tupl
     if row:
         if wanted != row[1]:
             conn.execute("update repos set name = %s where id = %s", (wanted, row[0]))
-        return row[0], wanted
+        return row[0], wanted, row[2]
     new = conn.execute(
         "insert into repos (name, root_path) values (%s, %s) returning id", (wanted, str(root))
     ).fetchone()
-    return new[0], wanted
+    return new[0], wanted, INDEX_VERSION
 
 
-def _parse_one(job: tuple[str, SourceFile]) -> tuple[ParsedFile, str]:
+Parsed = tuple[ParsedFile, str, list[ChunkDraft]]
+
+
+def _parse_one(job: tuple[str, SourceFile]) -> Parsed:
     root, source = job
     data = Path(root, source.path).read_bytes()
     parsed = PARSERS[source.language](data, source.module, source.is_package)
     # hash what was actually parsed, the file may have been saved again since
-    return parsed, blob_sha(data)
+    return parsed, blob_sha(data), chunk_file(data, source.path, parsed)
 
 
-def _parse_all(
-    root: Path, sources: list[SourceFile], jobs: int | None
-) -> list[tuple[ParsedFile, str]]:
+def _parse_all(root: Path, sources: list[SourceFile], jobs: int | None) -> list[Parsed]:
     work = [(str(root), s) for s in sources]
     if jobs is None:
         jobs = min(os.cpu_count() or 1, 8) if len(work) >= _PARALLEL_THRESHOLD else 1
@@ -162,17 +176,19 @@ def _store(
     conn: psycopg.Connection,
     repo_id: int,
     sources: list[SourceFile],
-    parsed: list[tuple[ParsedFile, str]],
+    parsed: list[Parsed],
 ) -> None:
     if not sources:
         return
     # ids are handed out up front so parents and scopes can be written in the
     # same COPY as the rows that point at them
     file_ids = _next_ids(conn, "files", len(sources))
-    symbol_ids = iter(_next_ids(conn, "symbols", sum(len(p.symbols) for p, _ in parsed)))
+    symbol_ids = iter(_next_ids(conn, "symbols", sum(len(p.symbols) for p, _, _ in parsed)))
+    chunk_ids = iter(_next_ids(conn, "chunks", sum(len(chunks) for _, _, chunks in parsed)))
 
     file_rows, symbol_rows, import_rows, ref_rows = [], [], [], []
-    for file_id, source, (result, sha) in zip(file_ids, sources, parsed, strict=True):
+    chunk_rows, term_rows = [], []
+    for file_id, source, (result, sha, chunks) in zip(file_ids, sources, parsed, strict=True):
         file_rows.append(
             (
                 file_id,
@@ -210,6 +226,25 @@ def _store(
             ref_rows.append(
                 (repo_id, file_id, ids[r.scope], r.kind, r.expr, r.receiver_type, r.line)
             )
+        is_test = is_test_path(source.path)
+        for c in chunks:
+            chunk_id = next(chunk_ids)
+            chunk_rows.append(
+                (
+                    chunk_id,
+                    repo_id,
+                    file_id,
+                    ids[c.symbol],
+                    c.ordinal,
+                    c.line_numbers[0],
+                    c.line_numbers[-1],
+                    c.line_numbers,
+                    c.text,
+                    c.token_count,
+                    is_test,
+                )
+            )
+            term_rows.extend((repo_id, term, chunk_id, tf) for term, tf in c.terms.items())
 
     _copy(
         conn,
@@ -228,6 +263,13 @@ def _store(
         import_rows,
     )
     _copy(conn, "refs (repo_id, file_id, scope_id, kind, expr, receiver_type, line)", ref_rows)
+    _copy(
+        conn,
+        "chunks (id, repo_id, file_id, symbol_id, ordinal, start_line, end_line,"
+        " line_numbers, text, token_count, is_test)",
+        chunk_rows,
+    )
+    _copy(conn, "chunk_terms (repo_id, term, chunk_id, tf)", term_rows)
 
 
 def _copy(conn: psycopg.Connection, target: str, rows: list[tuple]) -> None:
@@ -279,6 +321,9 @@ def _rebuild_edges(conn: psycopg.Connection, repo_id: int) -> Resolution:
 def _fill_totals(conn: psycopg.Connection, repo_id: int, report: IndexReport) -> None:
     report.symbols = conn.execute(
         "select count(*) from symbols where repo_id = %s", (repo_id,)
+    ).fetchone()[0]
+    report.chunks = conn.execute(
+        "select count(*) from chunks where repo_id = %s", (repo_id,)
     ).fetchone()[0]
     report.files_with_errors = conn.execute(
         "select count(*) from files where repo_id = %s and has_errors", (repo_id,)

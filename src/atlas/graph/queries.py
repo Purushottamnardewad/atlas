@@ -113,6 +113,18 @@ def lookup_symbol(conn: psycopg.Connection, repo_id: int, ref: str) -> list[Symb
     return []
 
 
+def symbols_by_id(conn: psycopg.Connection, symbol_ids: list[int]) -> dict[int, SymbolHit]:
+    rows = conn.execute(
+        f"""
+        select {_SYMBOL_COLUMNS}
+        from symbols s join files f on f.id = s.file_id
+        where s.id = any(%s)
+        """,
+        (symbol_ids,),
+    )
+    return {row[0]: SymbolHit(*row) for row in rows}
+
+
 def callers(conn: psycopg.Connection, symbol_id: int) -> list[Neighbour]:
     return _neighbours(conn, symbol_id, here="dst_id", there="src_id")
 

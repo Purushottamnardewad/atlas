@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from typer.testing import CliRunner
 
@@ -170,7 +172,11 @@ def test_eval_run_compare_and_sheet(billing_benchmark):
     assert (billing_benchmark / "results" / "bm25.json").is_file()
     # one file in the repo, so every question finds the right file first
     file_table = result.output.split("right file")[1]
-    assert "bm25  1.00 [1.00, 1.00]" in file_table
+    assert re.search(r"bm25\s+1\.00 \[1\.00, 1\.00\]", file_table)
+    assert re.search(r"keyword\s+1\.00 \[1\.00, 1\.00\]", file_table)
+    # nothing has been embedded, so the retrievers that need vectors are left out
+    assert "skipping vector and hybrid" in result.output
+    assert "hybrid " not in file_table
 
     compared = runner.invoke(app, ["eval", "compare", str(billing_benchmark), "grep", "bm25"])
     assert compared.exit_code == 0, compared.output
@@ -181,6 +187,21 @@ def test_eval_run_compare_and_sheet(billing_benchmark):
     text = (billing_benchmark / "QUESTIONS.md").read_text()
     assert "**sum**: Where is the amount to pay for an invoice added up?" in text
     assert "/billing.py#L3-L4) (billing.py:3-4)" in text
+
+
+@pytest.mark.db
+def test_eval_run_can_show_one_split(billing_benchmark):
+    # both questions of this benchmark hash into the test half
+    test_half = runner.invoke(app, ["eval", "run", str(billing_benchmark), "--split", "test"])
+    dev_half = runner.invoke(app, ["eval", "run", str(billing_benchmark), "--split", "dev"])
+
+    assert "curated test (2 questions), right symbol" in test_half.output
+    assert "curated dev (0 questions), right symbol" in dev_half.output
+    # the saved run always has every question, whichever half was displayed
+    compared = runner.invoke(
+        app, ["eval", "compare", str(billing_benchmark), "grep", "keyword", "--split", "test"]
+    )
+    assert "curated test: keyword minus grep" in compared.output
 
 
 @pytest.mark.db
@@ -217,3 +238,45 @@ def test_eval_run_needs_the_repo_at_the_pinned_commit(billing_benchmark):
 
     assert result.exit_code == 1
     assert "indexed at commit 0000000000" in result.output
+
+
+@pytest.mark.db
+def test_embed_then_search_and_evaluate_with_vectors(billing_benchmark, monkeypatch):
+    # the hashing embedder needs no model, so this runs anywhere
+    monkeypatch.setenv("ATLAS_EMBEDDER", "hashing:64")
+    get_settings.cache_clear()
+
+    first = runner.invoke(app, ["embed"])
+    assert first.exit_code == 0, first.output
+    assert "embedding 4 chunks with hashing:64" in first.output
+    again = runner.invoke(app, ["embed"])
+    assert "every chunk already has an embedding from hashing:64" in again.output
+
+    for how in ("keyword", "vector", "hybrid"):
+        found = runner.invoke(app, ["search", "invoice total", "-R", how, "-l", "2"])
+        assert found.exit_code == 0, found.output
+        assert "billing.Invoice.total  billing.py:3-4" in found.output, how
+
+    scored = runner.invoke(app, ["eval", "run", str(billing_benchmark)])
+    assert scored.exit_code == 0, scored.output
+    assert "skipping" not in scored.output
+    assert (billing_benchmark / "results" / "hybrid.json").is_file()
+
+
+@pytest.mark.db
+def test_search_with_vectors_before_embedding_explains_itself(billing_benchmark, monkeypatch):
+    monkeypatch.setenv("ATLAS_EMBEDDER", "hashing:64")
+    get_settings.cache_clear()
+
+    result = runner.invoke(app, ["search", "invoice total"])
+
+    assert result.exit_code == 1
+    assert "run `atlas embed` first" in result.output
+
+
+@pytest.mark.db
+def test_search_for_something_that_is_not_there(billing_benchmark):
+    result = runner.invoke(app, ["search", "zebra crossing", "-R", "keyword"])
+
+    assert result.exit_code == 0
+    assert result.output.strip() == "nothing found"

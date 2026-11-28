@@ -1,9 +1,9 @@
 import pytest
 
 from atlas.indexing import index_repo
-from atlas.retrieval import registry
+from atlas.indexing.chunker import own_lines
 from atlas.retrieval.bm25 import BM25Retriever
-from atlas.retrieval.documents import Document, StaleIndex, load_documents, own_lines
+from atlas.retrieval.documents import Document, StaleIndex, load_documents
 from atlas.retrieval.grep import GrepRetriever
 from atlas.retrieval.text import query_terms, words
 from support import write_repo
@@ -176,12 +176,3 @@ def test_bm25_ties_are_stable():
     retriever = BM25Retriever([doc(i, "same text") for i in (5, 3, 9)])
 
     assert ids(retriever.search("same", 3)) == [5, 3, 9]
-
-
-def test_registry():
-    documents = [doc(1, "alpha")]
-
-    assert registry.build("grep", documents).name == "grep"
-    assert registry.build("bm25", documents).name == "bm25"
-    with pytest.raises(ValueError, match="choose from: bm25, grep"):
-        registry.build("magic", documents)

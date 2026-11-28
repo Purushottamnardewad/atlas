@@ -1,10 +1,14 @@
+import time
 from pathlib import Path
 
 import psycopg
 import typer
 
 from atlas import __version__
+from atlas.config import get_settings
 from atlas.db import connect, migrate
+from atlas.embedding import Embedder, EmbedderError, get_embedder
+from atlas.embedding import store as embedding_store
 from atlas.eval import benchmark as bench
 from atlas.eval import mine, report
 from atlas.eval.runner import Run, load_symbols, run_benchmark
@@ -12,7 +16,7 @@ from atlas.graph import queries
 from atlas.indexing import IndexReport, index_repo
 from atlas.indexing.discover import NotAGitRepo
 from atlas.indexing.indexer import RepoNameTaken
-from atlas.retrieval import load_documents, registry
+from atlas.retrieval import registry
 from atlas.retrieval.documents import StaleIndex
 
 app = typer.Typer(help="Atlas: codebase intelligence for large repositories.", no_args_is_help=True)
@@ -24,6 +28,12 @@ eval_app = typer.Typer(
 app.add_typer(eval_app, name="eval")
 
 _REPO = typer.Option(None, "--repo", "-r", help="Repo name. Not needed when only one is indexed.")
+_EMBEDDER = typer.Option(
+    None,
+    "--embedder",
+    "-e",
+    help="local:<model>, openai:<model> or hashing. Default: ATLAS_EMBEDDER.",
+)
 
 
 def _connect() -> psycopg.Connection:
@@ -100,6 +110,7 @@ def _print_report(r: IndexReport) -> None:
             f"           {r.files_with_errors} with syntax errors (indexed as far as possible)"
         )
     typer.echo(f"  symbols  {r.symbols}")
+    typer.echo(f"  chunks   {r.chunks}")
     for kind in ("imports", "inherits", "calls"):
         parts = [
             f"{r.edges[f'{kind}.{level}']} {level}"
@@ -199,6 +210,79 @@ def _show_neighbours(symbol: str, repo: str | None, incoming: bool) -> None:
         typer.echo(f"  {n.confidence:<6} {n.symbol.qualified_name}  {n.path}:{n.line}")
 
 
+def _build_embedder(spec: str | None) -> Embedder:
+    settings = get_settings()
+    return get_embedder(
+        spec or settings.embedder,
+        base_url=settings.embedding_base_url,
+        api_key=settings.embedding_api_key,
+    )
+
+
+def _retrieval_context(
+    conn: psycopg.Connection, repo_id: int, embedder: str | None
+) -> registry.Context:
+    return registry.Context(conn, repo_id, lambda: _build_embedder(embedder))
+
+
+@app.command()
+def embed(
+    repo: str = _REPO,
+    embedder: str = _EMBEDDER,
+) -> None:
+    """Compute embeddings for chunks that don't have one yet.
+
+    Safe to stop and run again, it carries on where it left off.
+    """
+    with _connect() as conn:
+        try:
+            target = queries.get_repo(conn, repo)
+            model = _build_embedder(embedder)
+        except (LookupError, EmbedderError) as exc:
+            raise _fail(str(exc)) from exc
+        todo = embedding_store.pending(conn, target.id, model.name)
+        if not todo:
+            embedding_store.ensure_index(conn, target.id, model.name)
+            typer.echo(f"{target.name}: every chunk already has an embedding from {model.name}")
+            return
+        typer.echo(f"{target.name}: embedding {todo} chunks with {model.name}")
+        started = time.perf_counter()
+
+        def progress(done: int, total: int) -> None:
+            rate = done / (time.perf_counter() - started)
+            typer.echo(f"  {done}/{total}  {rate:.0f} chunks/s", err=True)
+
+        try:
+            embedding_store.embed_repo(conn, target.id, model, progress)
+        except EmbedderError as exc:
+            raise _fail(str(exc)) from exc
+    typer.echo(f"done in {time.perf_counter() - started:.0f}s")
+
+
+@app.command()
+def search(
+    question: str = typer.Argument(..., help="What you are looking for, in plain words."),
+    repo: str = _REPO,
+    retriever: str = typer.Option("hybrid", "--retriever", "-R", help="How to search."),
+    limit: int = typer.Option(10, "--limit", "-l"),
+    embedder: str = _EMBEDDER,
+) -> None:
+    """Find the code that answers a question."""
+    with _connect() as conn:
+        try:
+            target = queries.get_repo(conn, repo)
+            built = registry.build(retriever, _retrieval_context(conn, target.id, embedder))
+            hits = built.search(question, limit)
+        except (LookupError, ValueError, EmbedderError, StaleIndex) as exc:
+            raise _fail(str(exc)) from exc
+        found = queries.symbols_by_id(conn, [h.symbol_id for h in hits])
+    if not hits:
+        typer.echo("nothing found")
+    for hit in hits:
+        symbol = found[hit.symbol_id]
+        typer.echo(f"{symbol.kind:<8} {symbol.qualified_name}  {symbol.location}")
+
+
 _BENCHMARK = typer.Argument(..., help="Benchmark folder, e.g. benchmarks/django-5.1")
 _SPLIT = typer.Option(
     None, "--split", "-s", help="Only show dev or test questions. Default: all of them."
@@ -251,38 +335,47 @@ def eval_run(
     track: str = typer.Option(None, "--track", "-t", help="Only this track."),
     split: str = _SPLIT,
     repo: str = _REPO,
+    embedder: str = _EMBEDDER,
     save: bool = typer.Option(
         True, help="Write per-question results next to the benchmark. Skipped with --track."
     ),
     markdown: bool = typer.Option(False, "--markdown", help="Print tables as markdown."),
 ) -> None:
-    """Score retrievers on a benchmark."""
-    wanted = retriever or sorted(registry.RETRIEVERS)
+    """Score retrievers on a benchmark.
+
+    Without -R this runs everything it can: the vector and hybrid retrievers
+    are left out when the repo has no embeddings yet.
+    """
     with _connect() as conn:
         loaded, repo_id, gold, problems = _open_benchmark(conn, directory, repo)
         if problems:
             for problem in problems:
                 typer.secho(problem, fg=typer.colors.RED, err=True)
             raise typer.Exit(1)
-        try:
-            documents = load_documents(conn, repo_id)
-        except StaleIndex as exc:
-            raise _fail(str(exc)) from exc
+        context = _retrieval_context(conn, repo_id, embedder)
         symbols_by_id = load_symbols(conn, repo_id)
 
-    runs = []
-    for name in wanted:
-        try:
-            built = registry.build(name, documents)
-        except ValueError as exc:
-            raise _fail(str(exc)) from exc
-        runs.append(run_benchmark(loaded, gold, built, symbols_by_id, track))
-        # a run over one track would overwrite the saved run of all of them
-        if save and track is None:
-            runs[-1].save(directory / "results" / f"{name}.json")
+        wanted = retriever
+        if not wanted:
+            wanted = list(registry.RETRIEVERS)
+            spec = embedder or get_settings().embedder
+            if embedding_store.dimensions_of(conn, repo_id, spec) is None:
+                wanted = [name for name in wanted if name not in registry.NEEDS_EMBEDDINGS]
+                typer.echo(f"no embeddings from {spec}, skipping vector and hybrid", err=True)
+
+        runs = []
+        for name in wanted:
+            try:
+                built = registry.build(name, context)
+            except (ValueError, EmbedderError, StaleIndex) as exc:
+                raise _fail(str(exc)) from exc
+            runs.append(run_benchmark(loaded, gold, built, symbols_by_id, track))
+            # a run over one track would overwrite the saved run of all of them
+            if save and track is None:
+                runs[-1].save(directory / "results" / f"{name}.json")
 
     table = report.markdown_table if markdown else report.text_table
-    typer.echo(f"{loaded.name} at {loaded.commit[:10]}, {len(documents)} symbols searched")
+    typer.echo(f"{loaded.name} at {loaded.commit[:10]}")
     for chosen in [track] if track else [t.name for t in loaded.tracks]:
         count = len(loaded.in_track(chosen, split))
         which = f"{chosen} {split}" if split else chosen

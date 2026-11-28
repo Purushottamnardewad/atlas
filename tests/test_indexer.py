@@ -210,3 +210,90 @@ def test_parallel_parsing_gives_the_same_result(db, tmp_path):
     parallel = index_repo(db, root, jobs=2)
 
     assert (parallel.symbols, parallel.edges) == (serial.symbols, serial.edges)
+
+
+def test_chunks_are_stored_with_their_terms(db, tmp_path):
+    root = write_repo(tmp_path / "shop-repo", SHOP)
+
+    report = index_repo(db, root)
+
+    # one per symbol that has text of its own. 10 symbols, but shop/payments.py
+    # has nothing at module level besides its class and function
+    assert report.chunks == count(db, "chunks") == 9
+    row = db.execute(
+        """
+        select c.text, c.line_numbers, c.start_line, c.end_line, c.is_test, c.token_count
+        from chunks c join symbols s on s.id = c.symbol_id
+        where s.qualified_name = 'shop.payments.Gateway.capture'
+        """
+    ).fetchone()
+    assert row[0] == "    def capture(self, amount):\n        self.log(amount)"
+    assert row[1:5] == ([3, 4], 3, 4, False)
+    terms = dict(
+        db.execute(
+            """
+            select t.term, t.tf from chunk_terms t
+            join chunks c on c.id = t.chunk_id join symbols s on s.id = c.symbol_id
+            where s.qualified_name = 'shop.payments.Gateway.capture'
+            """
+        ).fetchall()
+    )
+    assert terms["captur"] >= 3
+    assert sum(terms.values()) == row[5]
+
+
+def test_test_files_are_marked(db, tmp_path):
+    root = write_repo(
+        tmp_path / "repo",
+        {"app.py": "def run():\n    pass\n", "tests/test_app.py": "def test_run():\n    pass\n"},
+    )
+    index_repo(db, root)
+
+    flags = dict(
+        db.execute(
+            "select f.path, bool_and(c.is_test) from chunks c join files f on f.id = c.file_id"
+            " group by f.path"
+        ).fetchall()
+    )
+
+    assert flags == {"app.py": False, "tests/test_app.py": True}
+
+
+def test_changed_file_gets_new_chunks_and_old_ones_go(db, tmp_path):
+    root = write_repo(tmp_path / "shop-repo", SHOP)
+    index_repo(db, root)
+    before = count(db, "chunks")
+
+    (root / "run.py").write_text("def main():\n    return 1\n\ndef extra():\n    return 2\n")
+    index_repo(db, root)
+
+    assert count(db, "chunks") == before
+    texts = [
+        row[0]
+        for row in db.execute(
+            "select c.text from chunks c join files f on f.id = c.file_id where f.path = 'run.py'"
+        )
+    ]
+    assert sorted(texts) == ["def extra():\n    return 2", "def main():\n    return 1"]
+    # no postings left behind for chunks that are gone
+    assert (
+        db.execute(
+            "select count(*) from chunk_terms t where not exists"
+            " (select 1 from chunks c where c.id = t.chunk_id)"
+        ).fetchone()[0]
+        == 0
+    )
+
+
+def test_index_written_by_an_older_version_is_rebuilt(db, tmp_path):
+    root = write_repo(tmp_path / "shop-repo", SHOP)
+    index_repo(db, root)
+    # what a repo indexed before chunks existed looks like
+    db.execute("update repos set index_version = 1")
+    db.execute("delete from chunks")
+
+    report = index_repo(db, root)
+
+    assert (report.files_parsed, report.files_unchanged) == (4, 0)
+    assert report.chunks == 9
+    assert index_repo(db, root).files_parsed == 0

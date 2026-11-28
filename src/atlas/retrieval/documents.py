@@ -13,6 +13,7 @@ from pathlib import Path
 
 import psycopg
 
+from atlas.indexing.chunker import own_lines
 from atlas.indexing.discover import blob_sha
 
 
@@ -29,14 +30,6 @@ class Document:
     start_line: int
     end_line: int
     text: str
-
-
-def own_lines(start: int, end: int, children: list[tuple[int, int]]) -> list[int]:
-    """Line numbers in start..end that no child span covers."""
-    covered = set()
-    for child_start, child_end in children:
-        covered.update(range(child_start, child_end + 1))
-    return [n for n in range(start, end + 1) if n not in covered]
 
 
 def load_documents(conn: psycopg.Connection, repo_id: int) -> list[Document]:

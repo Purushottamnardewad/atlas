@@ -22,10 +22,12 @@ class BM25Retriever:
         self,
         documents: list[Document],
         tokenize: Callable[[str], list[str]] = words,
+        query_tokenize: Callable[[str], list[str]] = query_terms,
         k1: float = 1.2,
         b: float = 0.75,
     ) -> None:
         self._ids = [d.symbol_id for d in documents]
+        self._query_tokenize = query_tokenize
         self._k1 = k1
         self._b = b
         self._lengths: list[int] = []
@@ -47,7 +49,7 @@ class BM25Retriever:
     def search(self, query: str, k: int) -> list[Hit]:
         scores: dict[int, float] = defaultdict(float)
         k1, b, average = self._k1, self._b, self._average
-        for term in query_terms(query):
+        for term in self._query_tokenize(query):
             postings = self._postings.get(term)
             if not postings:
                 continue
