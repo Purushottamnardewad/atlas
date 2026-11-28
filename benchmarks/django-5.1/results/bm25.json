@@ -2,7 +2,7 @@
  "benchmark": "django-5.1",
  "commit": "373cb3037fe4e67adbac9ac43340391e859aa957",
  "retriever": "bm25",
- "seconds_per_query": 0.0019,
+ "seconds_per_query": 0.0015,
  "results": [
   {
    "id": "url-resolve",
@@ -341,9 +341,11 @@
    "id": "body-size-limit",
    "track": "curated",
    "symbol_ranks": [
-    80
+    80,
+    null
    ],
    "file_ranks": [
+    37,
     26
    ],
    "top": [
@@ -363,6 +365,7 @@
    "id": "safe-redirect-target",
    "track": "curated",
    "symbol_ranks": [
+    null,
     null
    ],
    "file_ranks": [
@@ -388,19 +391,19 @@
     null
    ],
    "file_ranks": [
-    3
+    2
    ],
    "top": [
     "view_tests.tests.test_debug.ExceptionReporterFilterTests.test_sensitive_settings",
-    "django.contrib.messages.constants",
-    "view_tests.tests.test_debug.NonHTMLResponseExceptionReporterFilter",
-    "django.views.debug.CallableSettingWrapper",
-    "django.views.debug.ExceptionReporter.get_traceback_html",
+    "django.views.debug.SafeExceptionReporterFilter",
+    "view_tests.tests.test_debug.NonHTMLResponseExceptionReporterFilter.test_sensitive_request",
+    "view_tests.tests.test_debug.NonHTMLResponseExceptionReporterFilter.test_async_sensitive_request",
+    "view_tests.tests.test_debug.NonHTMLResponseExceptionReporterFilter.test_async_sensitive_request_nested",
+    "view_tests.tests.test_debug.ExceptionReporterFilterTests.test_sensitive_request",
     "view_tests.tests.test_debug.ExceptionReporterFilterTests.test_settings_with_sensitive_keys",
-    "messages_tests.base.BaseTests",
-    "django.views.debug.ExceptionReporter.get_traceback_text",
-    "flatpages_tests.test_templatetags.FlatpageTemplateTagTests.test_get_flatpages_with_prefix",
-    "flatpages_tests.test_templatetags.FlatpageTemplateTagTests.test_get_flatpages_tag"
+    "view_tests.tests.test_debug.ExceptionReporterFilterTests.test_multivalue_dict_key_error",
+    "view_tests.tests.test_debug.NonHTMLResponseExceptionReporterFilter.test_non_sensitive_request",
+    "view_tests.tests.test_debug.ExceptionReporterFilterTests.test_non_sensitive_request"
    ]
   },
   {
@@ -429,6 +432,7 @@
    "id": "fetch-or-404",
    "track": "curated",
    "symbol_ranks": [
+    null,
     null
    ],
    "file_ranks": [
@@ -607,9 +611,15 @@
    "track": "curated",
    "symbol_ranks": [
     null,
+    54,
+    null,
+    60,
+    null,
+    null,
     45
    ],
    "file_ranks": [
+    14,
     1
    ],
    "top": [
@@ -959,6 +969,7 @@
    "id": "session-cleanup",
    "track": "curated",
    "symbol_ranks": [
+    null,
     null
    ],
    "file_ranks": [
@@ -981,7 +992,8 @@
    "id": "session-new-key-same-data",
    "track": "curated",
    "symbol_ranks": [
-    6
+    6,
+    10
    ],
    "file_ranks": [
     4
@@ -1356,9 +1368,11 @@
    "track": "curated",
    "symbol_ranks": [
     null,
-    null
+    null,
+    1
    ],
    "file_ranks": [
+    1,
     7,
     14
    ],
@@ -1401,10 +1415,14 @@
    "id": "string-relation-resolved",
    "track": "curated",
    "symbol_ranks": [
+    null,
+    null,
+    49,
     null
    ],
    "file_ranks": [
-    31
+    31,
+    1
    ],
    "top": [
     "django.db.models.fields.related.resolve_relation",
@@ -1424,7 +1442,9 @@
    "track": "curated",
    "symbol_ranks": [
     1,
-    5
+    5,
+    2,
+    6
    ],
    "file_ranks": [
     1
@@ -1667,7 +1687,7 @@
    "id": "field-rename-detected",
    "track": "curated",
    "symbol_ranks": [
-    null
+    20
    ],
    "file_ranks": [
     4
@@ -1953,7 +1973,8 @@
    "id": "template-lexing",
    "track": "curated",
    "symbol_ranks": [
-    null
+    null,
+    47
    ],
    "file_ranks": [
     7
@@ -2394,6 +2415,8 @@
    "track": "curated",
    "symbol_ranks": [
     null,
+    null,
+    null,
     null
    ],
    "file_ranks": [
@@ -2614,6 +2637,8 @@
    "id": "test-in-transaction",
    "track": "curated",
    "symbol_ranks": [
+    null,
+    null,
     null,
     null
    ],

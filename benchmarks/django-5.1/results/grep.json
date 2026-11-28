@@ -2,7 +2,7 @@
  "benchmark": "django-5.1",
  "commit": "373cb3037fe4e67adbac9ac43340391e859aa957",
  "retriever": "grep",
- "seconds_per_query": 0.086,
+ "seconds_per_query": 0.0853,
  "results": [
   {
    "id": "url-resolve",
@@ -341,9 +341,11 @@
    "id": "body-size-limit",
    "track": "curated",
    "symbol_ranks": [
-    94
+    94,
+    68
    ],
    "file_ranks": [
+    26,
     34
    ],
    "top": [
@@ -363,6 +365,7 @@
    "id": "safe-redirect-target",
    "track": "curated",
    "symbol_ranks": [
+    null,
     null
    ],
    "file_ranks": [
@@ -385,22 +388,22 @@
    "id": "debug-hide-secrets",
    "track": "curated",
    "symbol_ranks": [
-    null
+    52
    ],
    "file_ranks": [
-    45
+    15
    ],
    "top": [
     "django.conf.global_settings",
-    "django.core.checks.security.base",
-    "admin_views.tests.AdminViewPermissionsTest.test_login",
-    "admin_inlines.tests.SeleniumTests.test_inline_formset_error",
     "view_tests.tests.test_debug.ExceptionReporterFilterTests.test_settings_with_sensitive_keys",
-    "runtests",
-    "django.contrib.auth.management.commands.createsuperuser.Command.handle",
-    "admin_views.test_skip_link_to_content.SeleniumTests.test_use_skip_link_to_content",
-    "admin_widgets.tests.HorizontalVerticalFilterSeleniumTests.test_filter",
-    "admin_views.tests.SeleniumTests.test_prepopulated_fields"
+    "conf",
+    "django.core.checks.security.base",
+    "django.db.backends.base.features.BaseDatabaseFeatures",
+    "django.test.utils.setup_test_environment",
+    "view_tests.tests.test_debug",
+    "admin_inlines.tests.SeleniumTests.test_delete_invalid_tabular_inlines",
+    "admin_inlines.tests.SeleniumTests.test_delete_invalid_stacked_inlines",
+    "view_tests.tests.test_debug.ExceptionReporterFilterTests.test_sensitive_settings"
    ]
   },
   {
@@ -429,6 +432,7 @@
    "id": "fetch-or-404",
    "track": "curated",
    "symbol_ranks": [
+    null,
     null
    ],
    "file_ranks": [
@@ -607,9 +611,15 @@
    "track": "curated",
    "symbol_ranks": [
     null,
+    null,
+    null,
+    null,
+    null,
+    null,
     2
    ],
    "file_ranks": [
+    15,
     2
    ],
    "top": [
@@ -959,6 +969,7 @@
    "id": "session-cleanup",
    "track": "curated",
    "symbol_ranks": [
+    null,
     null
    ],
    "file_ranks": [
@@ -981,7 +992,8 @@
    "id": "session-new-key-same-data",
    "track": "curated",
    "symbol_ranks": [
-    null
+    null,
+    50
    ],
    "file_ranks": [
     36
@@ -1355,10 +1367,12 @@
    "id": "slice-to-limit",
    "track": "curated",
    "symbol_ranks": [
+    43,
     33,
-    43
+    16
    ],
    "file_ranks": [
+    11,
     3,
     20
    ],
@@ -1401,10 +1415,14 @@
    "id": "string-relation-resolved",
    "track": "curated",
    "symbol_ranks": [
+    null,
+    null,
+    17,
     12
    ],
    "file_ranks": [
-    12
+    12,
+    14
    ],
    "top": [
     "django.db.models.base.ModelBase.__new__",
@@ -1424,7 +1442,9 @@
    "track": "curated",
    "symbol_ranks": [
     2,
-    4
+    4,
+    1,
+    3
    ],
    "file_ranks": [
     1
@@ -1667,7 +1687,7 @@
    "id": "field-rename-detected",
    "track": "curated",
    "symbol_ranks": [
-    null
+    3
    ],
    "file_ranks": [
     3
@@ -1953,7 +1973,8 @@
    "id": "template-lexing",
    "track": "curated",
    "symbol_ranks": [
-    59
+    59,
+    24
    ],
    "file_ranks": [
     1
@@ -2394,6 +2415,8 @@
    "track": "curated",
    "symbol_ranks": [
     null,
+    null,
+    null,
     null
    ],
    "file_ranks": [
@@ -2614,6 +2637,8 @@
    "id": "test-in-transaction",
    "track": "curated",
    "symbol_ranks": [
+    6,
+    null,
     null,
     null
    ],

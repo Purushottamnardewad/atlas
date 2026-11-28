@@ -168,15 +168,15 @@ Curated, right symbol:
 
 | Retriever | hit@1 | hit@5 | hit@10 | mrr |
 |---|---|---|---|---|
-| grep | 0.06 [0.02, 0.11] | 0.21 [0.14, 0.29] | 0.29 [0.21, 0.37] | 0.12 [0.08, 0.17] |
-| bm25 | 0.07 [0.03, 0.12] | 0.15 [0.09, 0.21] | 0.25 [0.18, 0.33] | 0.12 [0.07, 0.17] |
+| grep | 0.07 [0.03, 0.12] | 0.22 [0.15, 0.29] | 0.30 [0.22, 0.38] | 0.13 [0.08, 0.18] |
+| bm25 | 0.08 [0.04, 0.13] | 0.16 [0.10, 0.23] | 0.26 [0.19, 0.34] | 0.12 [0.08, 0.18] |
 
 Curated, right file:
 
 | Retriever | hit@1 | hit@5 | hit@10 | mrr |
 |---|---|---|---|---|
 | grep | 0.15 [0.10, 0.21] | 0.47 [0.38, 0.56] | 0.63 [0.54, 0.71] | 0.29 [0.23, 0.36] |
-| bm25 | 0.23 [0.16, 0.30] | 0.56 [0.47, 0.63] | 0.70 [0.61, 0.78] | 0.37 [0.30, 0.43] |
+| bm25 | 0.25 [0.17, 0.32] | 0.57 [0.48, 0.65] | 0.71 [0.63, 0.79] | 0.38 [0.32, 0.45] |
 
 Commits, right symbol:
 
@@ -201,7 +201,7 @@ What these say:
   does. That is the case for splitting identifiers.
 - On the curated questions, test code takes 41% (grep) to 61% (bm25) of the top-10
   slots. Tests mention the same words as the code they test, usually more often.
-- For 180 of the 309 questions neither baseline has the right function in its top 10.
+- For 177 of the 309 questions neither baseline has the right function in its top 10.
 
 ### Running it
 
@@ -223,7 +223,7 @@ retriever beats another.
 
 - One codebase. Django is large and well documented; numbers will differ elsewhere.
 - Commit subjects name the thing they fix more often than a newcomer would (29% of the
-  words in the gold names appear in the question, against 19% for curated).
+  words in the gold names appear in the question, against 18% for curated).
 - A commit's gold answer is every function it touched, including the odd incidental one.
   That lowers scores for everything equally, so comparisons still hold.
 

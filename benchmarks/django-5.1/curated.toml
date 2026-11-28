@@ -6,7 +6,10 @@
 # then grep wins by definition. `atlas eval check` enforces that.
 #
 # gold lists the qualified names that count as the answer. More than one means
-# the job is split between them and finding either is fine.
+# the job is split between them, or there are parallel implementations (sync
+# and async, debug and non-debug), and finding any of them is fine. A function
+# defined inside another is a symbol of its own, so where the real work is in
+# a nested function both are listed.
 
 # -- request handling --------------------------------------------------------
 
@@ -104,18 +107,18 @@ gold = ["django.urls.resolvers._route_to_regex"]
 id = "body-size-limit"
 area = "http"
 question = "Where is a request refused because its payload is larger than the configured maximum?"
-gold = ["django.http.request.HttpRequest.body"]
+gold = ["django.http.request.HttpRequest.body", "django.http.multipartparser.MultiPartParser._parse"]
 
 [[question]]
 id = "safe-redirect-target"
 area = "http"
 question = "How does Django check that the page to go to after logging in does not point at another site?"
-gold = ["django.utils.http.url_has_allowed_host_and_scheme"]
+gold = ["django.utils.http.url_has_allowed_host_and_scheme", "django.utils.http._url_has_allowed_host_and_scheme"]
 
 [[question]]
 id = "debug-hide-secrets"
 area = "http"
-question = "Where are passwords and secret keys blanked out on the debug error page?"
+question = "Where are the values of sensitive-looking settings, such as secret keys and API tokens, blanked out on the debug error page?"
 gold = ["django.views.debug.SafeExceptionReporterFilter.cleanse_setting"]
 
 [[question]]
@@ -128,7 +131,7 @@ gold = ["django.views.generic.base.View.dispatch"]
 id = "fetch-or-404"
 area = "http"
 question = "Which helper fetches a single object and raises a page-not-found error when there is none?"
-gold = ["django.shortcuts.get_object_or_404"]
+gold = ["django.shortcuts.get_object_or_404", "django.shortcuts.aget_object_or_404"]
 
 # -- csrf and signing --------------------------------------------------------
 
@@ -180,7 +183,15 @@ gold = ["django.contrib.auth.hashers.PBKDF2PasswordHasher.encode"]
 id = "password-rehash"
 area = "auth"
 question = "Where is a stored password hash upgraded to the current algorithm after the user enters the right password?"
-gold = ["django.contrib.auth.hashers.check_password", "django.contrib.auth.hashers.verify_password"]
+gold = [
+    "django.contrib.auth.base_user.AbstractBaseUser.check_password",
+    "django.contrib.auth.base_user.AbstractBaseUser.check_password.setter",
+    "django.contrib.auth.base_user.AbstractBaseUser.acheck_password",
+    "django.contrib.auth.base_user.AbstractBaseUser.acheck_password.setter",
+    "django.contrib.auth.hashers.check_password",
+    "django.contrib.auth.hashers.acheck_password",
+    "django.contrib.auth.hashers.verify_password",
+]
 
 [[question]]
 id = "password-too-short"
@@ -278,13 +289,19 @@ gold = ["django.contrib.sessions.backends.base.SessionBase.encode"]
 id = "session-cleanup"
 area = "sessions"
 question = "Where are expired session rows deleted from the database?"
-gold = ["django.contrib.sessions.backends.db.SessionStore.clear_expired"]
+gold = [
+    "django.contrib.sessions.backends.db.SessionStore.clear_expired",
+    "django.contrib.sessions.backends.db.SessionStore.aclear_expired",
+]
 
 [[question]]
 id = "session-new-key-same-data"
 area = "sessions"
 question = "How does a session get a fresh identifier while keeping the data it already holds?"
-gold = ["django.contrib.sessions.backends.base.SessionBase.cycle_key"]
+gold = [
+    "django.contrib.sessions.backends.base.SessionBase.cycle_key",
+    "django.contrib.sessions.backends.base.SessionBase.acycle_key",
+]
 
 # -- orm ---------------------------------------------------------------------
 
@@ -388,7 +405,11 @@ gold = ["django.db.models.sql.query.Query.get_aggregation"]
 id = "slice-to-limit"
 area = "orm"
 question = "Where does slicing a queryset become LIMIT and OFFSET?"
-gold = ["django.db.models.sql.query.Query.set_limits", "django.db.models.query.QuerySet.__getitem__"]
+gold = [
+    "django.db.models.query.QuerySet.__getitem__",
+    "django.db.models.sql.query.Query.set_limits",
+    "django.db.backends.base.operations.BaseDatabaseOperations.limit_offset_sql",
+]
 
 [[question]]
 id = "model-class-creation"
@@ -400,13 +421,23 @@ gold = ["django.db.models.base.ModelBase.__new__"]
 id = "string-relation-resolved"
 area = "orm"
 question = "How is a relation declared with the model's name as a string hooked up once that model has been loaded?"
-gold = ["django.apps.registry.Apps.lazy_model_operation"]
+gold = [
+    "django.db.models.fields.related.RelatedField.contribute_to_class",
+    "django.db.models.fields.related.RelatedField.contribute_to_class.resolve_related_class",
+    "django.db.models.fields.related.lazy_related_operation",
+    "django.apps.registry.Apps.lazy_model_operation",
+]
 
 [[question]]
 id = "signal-receivers-called"
 area = "orm"
 question = "Where are the receivers connected to a signal called?"
-gold = ["django.dispatch.dispatcher.Signal.send", "django.dispatch.dispatcher.Signal.send_robust"]
+gold = [
+    "django.dispatch.dispatcher.Signal.send",
+    "django.dispatch.dispatcher.Signal.send_robust",
+    "django.dispatch.dispatcher.Signal.asend",
+    "django.dispatch.dispatcher.Signal.asend_robust",
+]
 
 [[question]]
 id = "rows-to-instances"
@@ -474,7 +505,7 @@ gold = ["django.db.migrations.executor.MigrationExecutor.apply_migration"]
 id = "field-rename-detected"
 area = "migrations"
 question = "How does makemigrations work out that a field was renamed instead of removed and added?"
-gold = ["django.db.migrations.autodetector.MigrationAutodetector.generate_renamed_fields"]
+gold = ["django.db.migrations.autodetector.MigrationAutodetector.create_renamed_fields"]
 
 [[question]]
 id = "operations-collapsed"
@@ -556,7 +587,7 @@ gold = ["django.core.files.uploadhandler.MemoryFileUploadHandler.handle_raw_inpu
 id = "template-lexing"
 area = "templates"
 question = "Where is template source split into plain text, variable and block tag tokens?"
-gold = ["django.template.base.Lexer.tokenize"]
+gold = ["django.template.base.Lexer.tokenize", "django.template.base.DebugLexer.tokenize"]
 
 [[question]]
 id = "dotted-variable"
@@ -682,7 +713,12 @@ gold = ["django.core.management.get_commands"]
 id = "source-file-changed"
 area = "core"
 question = "How does the development server notice that a source file was modified?"
-gold = ["django.utils.autoreload.StatReloader.tick", "django.utils.autoreload.StatReloader.snapshot_files"]
+gold = [
+    "django.utils.autoreload.StatReloader.tick",
+    "django.utils.autoreload.StatReloader.snapshot_files",
+    "django.utils.autoreload.WatchmanReloader.tick",
+    "django.utils.autoreload.WatchmanReloader._check_subscription",
+]
 
 [[question]]
 id = "system-checks-run"
@@ -742,7 +778,12 @@ gold = ["django.db.backends.base.creation.BaseDatabaseCreation.create_test_db"]
 id = "test-in-transaction"
 area = "core"
 question = "How is each test case wrapped in a transaction that is undone afterwards?"
-gold = ["django.test.testcases.TestCase._enter_atomics", "django.test.testcases.TestCase._rollback_atomics"]
+gold = [
+    "django.test.testcases.TestCase._fixture_setup",
+    "django.test.testcases.TestCase._fixture_teardown",
+    "django.test.testcases.TestCase._enter_atomics",
+    "django.test.testcases.TestCase._rollback_atomics",
+]
 
 [[question]]
 id = "error-email-to-admins"

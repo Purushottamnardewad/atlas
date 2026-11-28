@@ -7,7 +7,7 @@ the one the benchmark is pinned to.
 
 Questions of the kind someone new to the codebase asks, worded without the name of the function that answers them.
 
-Average share of the answer's name that appears in the question: 19%.
+Average share of the answer's name that appears in the question: 18%.
 
 **url-resolve**: Where is the path of an incoming request matched against the URL patterns to pick a view?
 - [`django.urls.resolvers.URLResolver.resolve`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/urls/resolvers.py#L660-L706) (django/urls/resolvers.py:660-706)
@@ -58,11 +58,13 @@ Average share of the answer's name that appears in the question: 19%.
 
 **body-size-limit**: Where is a request refused because its payload is larger than the configured maximum?
 - [`django.http.request.HttpRequest.body`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/http/request.py#L324-L349) (django/http/request.py:324-349)
+- [`django.http.multipartparser.MultiPartParser._parse`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/http/multipartparser.py#L133-L365) (django/http/multipartparser.py:133-365)
 
 **safe-redirect-target**: How does Django check that the page to go to after logging in does not point at another site?
 - [`django.utils.http.url_has_allowed_host_and_scheme`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/utils/http.py#L242-L269) (django/utils/http.py:242-269)
+- [`django.utils.http._url_has_allowed_host_and_scheme`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/utils/http.py#L272-L299) (django/utils/http.py:272-299)
 
-**debug-hide-secrets**: Where are passwords and secret keys blanked out on the debug error page?
+**debug-hide-secrets**: Where are the values of sensitive-looking settings, such as secret keys and API tokens, blanked out on the debug error page?
 - [`django.views.debug.SafeExceptionReporterFilter.cleanse_setting`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/views/debug.py#L119-L146) (django/views/debug.py:119-146)
 
 **cbv-dispatch**: Where does a class-based view pick the handler method for the HTTP verb of the request?
@@ -70,6 +72,7 @@ Average share of the answer's name that appears in the question: 19%.
 
 **fetch-or-404**: Which helper fetches a single object and raises a page-not-found error when there is none?
 - [`django.shortcuts.get_object_or_404`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/shortcuts.py#L65-L90) (django/shortcuts.py:65-90)
+- [`django.shortcuts.aget_object_or_404`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/shortcuts.py#L93-L107) (django/shortcuts.py:93-107)
 
 **csrf-compare**: Where is the CSRF token submitted with a form compared with the secret kept in the cookie or session?
 - [`django.middleware.csrf.CsrfViewMiddleware._check_token`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/middleware/csrf.py#L349-L399) (django/middleware/csrf.py:349-399)
@@ -94,7 +97,12 @@ Average share of the answer's name that appears in the question: 19%.
 - [`django.contrib.auth.hashers.PBKDF2PasswordHasher.encode`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/hashers.py#L324-L329) (django/contrib/auth/hashers.py:324-329)
 
 **password-rehash**: Where is a stored password hash upgraded to the current algorithm after the user enters the right password?
+- [`django.contrib.auth.base_user.AbstractBaseUser.check_password`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/base_user.py#L97-L109) (django/contrib/auth/base_user.py:97-109)
+- [`django.contrib.auth.base_user.AbstractBaseUser.check_password.setter`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/base_user.py#L103-L107) (django/contrib/auth/base_user.py:103-107)
+- [`django.contrib.auth.base_user.AbstractBaseUser.acheck_password`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/base_user.py#L111-L120) (django/contrib/auth/base_user.py:111-120)
+- [`django.contrib.auth.base_user.AbstractBaseUser.acheck_password.setter`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/base_user.py#L114-L118) (django/contrib/auth/base_user.py:114-118)
 - [`django.contrib.auth.hashers.check_password`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/hashers.py#L72-L83) (django/contrib/auth/hashers.py:72-83)
+- [`django.contrib.auth.hashers.acheck_password`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/hashers.py#L86-L91) (django/contrib/auth/hashers.py:86-91)
 - [`django.contrib.auth.hashers.verify_password`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/hashers.py#L36-L69) (django/contrib/auth/hashers.py:36-69)
 
 **password-too-short**: Where is a new password rejected for not having enough characters?
@@ -144,9 +152,11 @@ Average share of the answer's name that appears in the question: 19%.
 
 **session-cleanup**: Where are expired session rows deleted from the database?
 - [`django.contrib.sessions.backends.db.SessionStore.clear_expired`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/sessions/backends/db.py#L190-L192) (django/contrib/sessions/backends/db.py:190-192)
+- [`django.contrib.sessions.backends.db.SessionStore.aclear_expired`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/sessions/backends/db.py#L194-L198) (django/contrib/sessions/backends/db.py:194-198)
 
 **session-new-key-same-data**: How does a session get a fresh identifier while keeping the data it already holds?
 - [`django.contrib.sessions.backends.base.SessionBase.cycle_key`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/sessions/backends/base.py#L426-L435) (django/contrib/sessions/backends/base.py:426-435)
+- [`django.contrib.sessions.backends.base.SessionBase.acycle_key`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/sessions/backends/base.py#L437-L446) (django/contrib/sessions/backends/base.py:437-446)
 
 **queryset-evaluated**: Where does a queryset hit the database and keep the rows the first time it is evaluated?
 - [`django.db.models.query.QuerySet._fetch_all`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/query.py#L1926-L1930) (django/db/models/query.py:1926-1930)
@@ -197,18 +207,24 @@ Average share of the answer's name that appears in the question: 19%.
 - [`django.db.models.sql.query.Query.get_aggregation`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/sql/query.py#L445-L623) (django/db/models/sql/query.py:445-623)
 
 **slice-to-limit**: Where does slicing a queryset become LIMIT and OFFSET?
-- [`django.db.models.sql.query.Query.set_limits`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/sql/query.py#L2108-L2129) (django/db/models/sql/query.py:2108-2129)
 - [`django.db.models.query.QuerySet.__getitem__`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/query.py#L417-L452) (django/db/models/query.py:417-452)
+- [`django.db.models.sql.query.Query.set_limits`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/sql/query.py#L2108-L2129) (django/db/models/sql/query.py:2108-2129)
+- [`django.db.backends.base.operations.BaseDatabaseOperations.limit_offset_sql`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/backends/base/operations.py#L267-L277) (django/db/backends/base/operations.py:267-277)
 
 **model-class-creation**: Where are the fields declared on a model class collected and attached when the class is created?
 - [`django.db.models.base.ModelBase.__new__`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/base.py#L95-L367) (django/db/models/base.py:95-367)
 
 **string-relation-resolved**: How is a relation declared with the model's name as a string hooked up once that model has been loaded?
+- [`django.db.models.fields.related.RelatedField.contribute_to_class`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/fields/related.py#L349-L380) (django/db/models/fields/related.py:349-380)
+- [`django.db.models.fields.related.RelatedField.contribute_to_class.resolve_related_class`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/fields/related.py#L374-L376) (django/db/models/fields/related.py:374-376)
+- [`django.db.models.fields.related.lazy_related_operation`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/fields/related.py#L70-L88) (django/db/models/fields/related.py:70-88)
 - [`django.apps.registry.Apps.lazy_model_operation`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/apps/registry.py#L387-L425) (django/apps/registry.py:387-425)
 
 **signal-receivers-called**: Where are the receivers connected to a signal called?
 - [`django.dispatch.dispatcher.Signal.send`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/dispatch/dispatcher.py#L159-L203) (django/dispatch/dispatcher.py:159-203)
 - [`django.dispatch.dispatcher.Signal.send_robust`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/dispatch/dispatcher.py#L271-L332) (django/dispatch/dispatcher.py:271-332)
+- [`django.dispatch.dispatcher.Signal.asend`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/dispatch/dispatcher.py#L205-L261) (django/dispatch/dispatcher.py:205-261)
+- [`django.dispatch.dispatcher.Signal.asend_robust`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/dispatch/dispatcher.py#L334-L404) (django/dispatch/dispatcher.py:334-404)
 
 **rows-to-instances**: Where are database rows turned into model instances while a queryset is iterated?
 - [`django.db.models.query.ModelIterable.__iter__`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/query.py#L85-L146) (django/db/models/query.py:85-146)
@@ -242,7 +258,7 @@ Average share of the answer's name that appears in the question: 19%.
 - [`django.db.migrations.executor.MigrationExecutor.apply_migration`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/migrations/executor.py#L239-L264) (django/db/migrations/executor.py:239-264)
 
 **field-rename-detected**: How does makemigrations work out that a field was renamed instead of removed and added?
-- [`django.db.migrations.autodetector.MigrationAutodetector.generate_renamed_fields`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/migrations/autodetector.py#L1067-L1102) (django/db/migrations/autodetector.py:1067-1102)
+- [`django.db.migrations.autodetector.MigrationAutodetector.create_renamed_fields`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/migrations/autodetector.py#L1005-L1065) (django/db/migrations/autodetector.py:1005-1065)
 
 **operations-collapsed**: Where are consecutive migration operations collapsed into fewer equivalent ones?
 - [`django.db.migrations.optimizer.MigrationOptimizer.optimize_inner`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/migrations/optimizer.py#L40-L69) (django/db/migrations/optimizer.py:40-69)
@@ -282,6 +298,7 @@ Average share of the answer's name that appears in the question: 19%.
 
 **template-lexing**: Where is template source split into plain text, variable and block tag tokens?
 - [`django.template.base.Lexer.tokenize`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/template/base.py#L352-L364) (django/template/base.py:352-364)
+- [`django.template.base.DebugLexer.tokenize`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/template/base.py#L416-L432) (django/template/base.py:416-432)
 
 **dotted-variable**: How does a dotted name in a template get looked up as a dictionary key, an attribute or a list index?
 - [`django.template.base.Variable._resolve_lookup`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/template/base.py#L870-L945) (django/template/base.py:870-945)
@@ -343,6 +360,8 @@ Average share of the answer's name that appears in the question: 19%.
 **source-file-changed**: How does the development server notice that a source file was modified?
 - [`django.utils.autoreload.StatReloader.tick`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/utils/autoreload.py#L387-L406) (django/utils/autoreload.py:387-406)
 - [`django.utils.autoreload.StatReloader.snapshot_files`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/utils/autoreload.py#L408-L420) (django/utils/autoreload.py:408-420)
+- [`django.utils.autoreload.WatchmanReloader.tick`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/utils/autoreload.py#L589-L608) (django/utils/autoreload.py:589-608)
+- [`django.utils.autoreload.WatchmanReloader._check_subscription`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/utils/autoreload.py#L570-L583) (django/utils/autoreload.py:570-583)
 
 **system-checks-run**: Where are the registered system checks executed and their messages gathered?
 - [`django.core.checks.registry.CheckRegistry.run_checks`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/core/checks/registry.py#L71-L95) (django/core/checks/registry.py:71-95)
@@ -372,6 +391,8 @@ Average share of the answer's name that appears in the question: 19%.
 - [`django.db.backends.base.creation.BaseDatabaseCreation.create_test_db`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/backends/base/creation.py#L32-L104) (django/db/backends/base/creation.py:32-104)
 
 **test-in-transaction**: How is each test case wrapped in a transaction that is undone afterwards?
+- [`django.test.testcases.TestCase._fixture_setup`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/test/testcases.py#L1429-L1447) (django/test/testcases.py:1429-1447)
+- [`django.test.testcases.TestCase._fixture_teardown`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/test/testcases.py#L1449-L1457) (django/test/testcases.py:1449-1457)
 - [`django.test.testcases.TestCase._enter_atomics`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/test/testcases.py#L1350-L1359) (django/test/testcases.py:1350-1359)
 - [`django.test.testcases.TestCase._rollback_atomics`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/test/testcases.py#L1361-L1366) (django/test/testcases.py:1361-1366)
 
