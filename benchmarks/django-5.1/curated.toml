@@ -7,9 +7,8 @@
 #
 # gold lists the qualified names that count as the answer. More than one means
 # the job is split between them, or there are parallel implementations (sync
-# and async, debug and non-debug), and finding any of them is fine. A function
-# defined inside another is a symbol of its own, so where the real work is in
-# a nested function both are listed.
+# and async, debug and non-debug), and finding any of them is fine. Functions
+# defined inside a gold function don't need listing, the scorer counts them.
 
 # -- request handling --------------------------------------------------------
 
@@ -29,7 +28,10 @@ gold = ["django.core.handlers.base.BaseHandler.load_middleware"]
 id = "view-call"
 area = "http"
 question = "Where is the view function actually called, and its return value checked to be a response?"
-gold = ["django.core.handlers.base.BaseHandler._get_response"]
+gold = [
+    "django.core.handlers.base.BaseHandler._get_response",
+    "django.core.handlers.base.BaseHandler._get_response_async",
+]
 
 [[question]]
 id = "exception-to-response"
@@ -118,7 +120,7 @@ gold = ["django.utils.http.url_has_allowed_host_and_scheme", "django.utils.http.
 [[question]]
 id = "debug-hide-secrets"
 area = "http"
-question = "Where are the values of sensitive-looking settings, such as secret keys and API tokens, blanked out on the debug error page?"
+question = "Where are sensitive-looking configuration values, such as secret keys and API tokens, blanked out on the debug error page?"
 gold = ["django.views.debug.SafeExceptionReporterFilter.cleanse_setting"]
 
 [[question]]
@@ -185,9 +187,7 @@ area = "auth"
 question = "Where is a stored password hash upgraded to the current algorithm after the user enters the right password?"
 gold = [
     "django.contrib.auth.base_user.AbstractBaseUser.check_password",
-    "django.contrib.auth.base_user.AbstractBaseUser.check_password.setter",
     "django.contrib.auth.base_user.AbstractBaseUser.acheck_password",
-    "django.contrib.auth.base_user.AbstractBaseUser.acheck_password.setter",
     "django.contrib.auth.hashers.check_password",
     "django.contrib.auth.hashers.acheck_password",
     "django.contrib.auth.hashers.verify_password",
@@ -423,7 +423,6 @@ area = "orm"
 question = "How is a relation declared with the model's name as a string hooked up once that model has been loaded?"
 gold = [
     "django.db.models.fields.related.RelatedField.contribute_to_class",
-    "django.db.models.fields.related.RelatedField.contribute_to_class.resolve_related_class",
     "django.db.models.fields.related.lazy_related_operation",
     "django.apps.registry.Apps.lazy_model_operation",
 ]

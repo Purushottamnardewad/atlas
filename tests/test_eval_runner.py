@@ -2,29 +2,65 @@ import pytest
 
 from atlas.eval import benchmark as bench
 from atlas.eval.benchmark import GoldSymbol
-from atlas.eval.runner import Run, load_symbols, run_benchmark, score_question
+from atlas.eval.runner import Located, Run, load_symbols, run_benchmark, score_question
 from atlas.indexing import index_repo
 from atlas.retrieval.base import Hit
 from support import commit_all, write_repo
 from test_benchmark import write_benchmark
 
 
-def gold(symbol_id: int, path: str) -> GoldSymbol:
-    return GoldSymbol(symbol_id, f"m.s{symbol_id}", "function", path, 1, 2)
+def gold(symbol_id: int, path: str, lines=(1, 2), kind="function") -> GoldSymbol:
+    return GoldSymbol(symbol_id, f"m.s{symbol_id}", kind, path, *lines)
 
 
-def test_only_the_gold_symbol_itself_counts():
-    ranked = [(10, "a.py"), (11, "a.py"), (7, "a.py")]
+def hit(symbol_id: int, path: str, lines=(50, 51)) -> Located:
+    return Located(symbol_id, f"m.s{symbol_id}", path, *lines)
+
+
+def test_other_symbols_in_the_right_file_only_count_at_file_level():
+    ranked = [hit(10, "a.py"), hit(11, "a.py"), hit(7, "a.py", (1, 2))]
 
     symbol_ranks, file_ranks = score_question([gold(7, "a.py")], ranked)
 
-    # 10 and 11 are in the right file, which is a file-level hit and nothing more
     assert symbol_ranks == [3]
     assert file_ranks == [1]
 
 
+def test_function_defined_inside_a_gold_function_counts():
+    decorator = gold(1, "a.py", (10, 40), kind="function")
+    inner = hit(2, "a.py", (20, 30))
+    deeper = hit(3, "a.py", (22, 25))
+
+    assert score_question([decorator], [hit(9, "a.py", (60, 70)), inner]) == ([2], [1])
+    assert score_question([decorator], [deeper]) == ([1], [1])
+    # same lines in another file is a different function
+    assert score_question([decorator], [hit(2, "b.py", (20, 30))]) == ([None], [None])
+
+
+def test_method_of_a_gold_class_does_not_count():
+    whole_class = gold(1, "a.py", (10, 400), kind="class")
+    method = hit(2, "a.py", (20, 30))
+
+    assert score_question([whole_class], [method]) == ([None], [1])
+    assert score_question([whole_class], [hit(1, "a.py", (10, 400))]) == ([1], [1])
+
+
+def test_enclosing_function_does_not_count_for_a_nested_gold():
+    nested = gold(2, "a.py", (20, 30), kind="function")
+    outer = hit(1, "a.py", (10, 40))
+
+    assert score_question([nested], [outer]) == ([None], [1])
+
+
 def test_file_rank_counts_distinct_files():
-    ranked = [(1, "a.py"), (2, "a.py"), (3, "b.py"), (4, "a.py"), (5, "c.py"), (6, "c.py")]
+    ranked = [
+        hit(1, "a.py"),
+        hit(2, "a.py"),
+        hit(3, "b.py"),
+        hit(4, "a.py"),
+        hit(5, "c.py"),
+        hit(6, "c.py", (1, 2)),
+    ]
 
     symbol_ranks, file_ranks = score_question([gold(6, "c.py")], ranked)
 
@@ -33,7 +69,7 @@ def test_file_rank_counts_distinct_files():
 
 
 def test_several_gold_answers_are_tracked_separately():
-    ranked = [(1, "a.py"), (2, "b.py"), (3, "a.py")]
+    ranked = [hit(1, "a.py"), hit(2, "b.py", (1, 2)), hit(3, "a.py", (1, 2))]
 
     symbol_ranks, file_ranks = score_question(
         [gold(3, "a.py"), gold(9, "z.py"), gold(2, "b.py")], ranked
@@ -86,7 +122,7 @@ def test_run_scores_and_round_trips(db, tmp_path):
     golds, problems = bench.resolve_gold(db, repo_id, loaded)
     assert problems == []
     symbols = load_symbols(db, repo_id)
-    by_name = {name: symbol_id for symbol_id, (name, _) in symbols.items()}
+    by_name = {located.name: symbol_id for symbol_id, located in symbols.items()}
 
     retriever = Fixed([by_name["other"], by_name["shop.charge"], by_name["shop"]])
     run = run_benchmark(loaded, golds, retriever, symbols)
@@ -97,6 +133,9 @@ def test_run_scores_and_round_trips(db, tmp_path):
     assert run.summary("symbol")["hit@5"].mean == 0.5
     assert run.summary("file")["hit@5"].mean == 1.0
     assert run.summary("symbol", track="commits")["hit@5"].mean == 0.0
+    # every question is in exactly one split
+    assert {r.split for r in run.results} <= {"dev", "test"}
+    assert len(run.select(split="dev")) + len(run.select(split="test")) == 2
 
     path = tmp_path / "out" / "fixed.json"
     run.save(path)

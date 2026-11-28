@@ -10,6 +10,7 @@ A question's gold answer is a list of qualified names. Finding any of them
 counts as answering it.
 """
 
+import hashlib
 import json
 import re
 import tomllib
@@ -32,6 +33,15 @@ class Question:
     area: str | None = None
     source: str | None = None
 
+    @property
+    def split(self) -> str:
+        """dev or test, decided by the id alone so it never changes.
+
+        Retrieval settings get chosen by looking at dev scores. Numbers that
+        are reported come from test, which nothing was tuned against.
+        """
+        return "dev" if hashlib.sha1(self.id.encode()).digest()[0] % 2 == 0 else "test"
+
 
 @dataclass(slots=True)
 class Track:
@@ -49,8 +59,12 @@ class Benchmark:
     tracks: list[Track] = field(default_factory=list)
     questions: list[Question] = field(default_factory=list)
 
-    def in_track(self, track: str | None) -> list[Question]:
-        return [q for q in self.questions if track is None or q.track == track]
+    def in_track(self, track: str | None, split: str | None = None) -> list[Question]:
+        return [
+            q
+            for q in self.questions
+            if (track is None or q.track == track) and (split is None or q.split == split)
+        ]
 
 
 @dataclass(slots=True, frozen=True)
@@ -176,6 +190,14 @@ def leaked_names(question: Question) -> list[str]:
     return leaked
 
 
+def _same_word(part: str, token: str) -> bool:
+    """`setting` and `settings`, `hash` and `hashed`: close enough to be a hint."""
+    if part == token:
+        return True
+    short, long = sorted((part, token), key=len)
+    return len(short) >= 4 and long.startswith(short)
+
+
 def name_overlap(question: Question) -> float:
     """Share of the gold names' word parts that also appear in the question."""
     tokens = set(re.findall(r"[a-z]+", question.question.lower()))
@@ -187,4 +209,4 @@ def name_overlap(question: Question) -> float:
     }
     if not parts:
         return 0.0
-    return sum(1 for part in parts if part in tokens) / len(parts)
+    return sum(1 for part in parts if any(_same_word(part, t) for t in tokens)) / len(parts)

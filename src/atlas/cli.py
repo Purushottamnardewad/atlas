@@ -200,6 +200,9 @@ def _show_neighbours(symbol: str, repo: str | None, incoming: bool) -> None:
 
 
 _BENCHMARK = typer.Argument(..., help="Benchmark folder, e.g. benchmarks/django-5.1")
+_SPLIT = typer.Option(
+    None, "--split", "-s", help="Only show dev or test questions. Default: all of them."
+)
 
 
 def _open_benchmark(conn: psycopg.Connection, directory: Path, repo: str | None):
@@ -226,9 +229,11 @@ def eval_check(directory: Path = _BENCHMARK, repo: str = _REPO) -> None:
         questions = loaded.in_track(track.name)
         overlap = sum(bench.name_overlap(q) for q in questions) / max(len(questions), 1)
         golds = sum(len(q.gold) for q in questions)
+        dev = len(loaded.in_track(track.name, "dev"))
+        test = len(questions) - dev
         typer.echo(
-            f"{track.name:<10} {len(questions):>3} questions, {golds} gold symbols, "
-            f"{overlap:.0%} of answer-name words appear in the question"
+            f"{track.name:<10} {len(questions):>3} questions ({dev} dev, {test} test),"
+            f" {golds} gold symbols, {overlap:.0%} of answer-name words appear in the question"
         )
     if problems:
         for problem in problems:
@@ -244,6 +249,7 @@ def eval_run(
         None, "--retriever", "-R", help="Which to run. Repeatable. Default: all of them."
     ),
     track: str = typer.Option(None, "--track", "-t", help="Only this track."),
+    split: str = _SPLIT,
     repo: str = _REPO,
     save: bool = typer.Option(
         True, help="Write per-question results next to the benchmark. Skipped with --track."
@@ -278,10 +284,11 @@ def eval_run(
     table = report.markdown_table if markdown else report.text_table
     typer.echo(f"{loaded.name} at {loaded.commit[:10]}, {len(documents)} symbols searched")
     for chosen in [track] if track else [t.name for t in loaded.tracks]:
-        count = len(loaded.in_track(chosen))
+        count = len(loaded.in_track(chosen, split))
+        which = f"{chosen} {split}" if split else chosen
         for level, title in (("symbol", "right symbol"), ("file", "right file")):
-            typer.echo(f"\n{chosen} ({count} questions), {title}. mean [95% interval]")
-            typer.echo(table(runs, level, chosen))
+            typer.echo(f"\n{which} ({count} questions), {title}. mean [95% interval]")
+            typer.echo(table(runs, level, chosen, split))
     typer.echo("")
     for done in runs:
         typer.echo(f"{done.retriever}: {done.seconds_per_query * 1000:.0f} ms per question")
@@ -292,6 +299,7 @@ def eval_compare(
     directory: Path = _BENCHMARK,
     base: str = typer.Argument(..., help="Retriever to compare against."),
     other: str = typer.Argument(..., help="Retriever that is supposed to be better."),
+    split: str = _SPLIT,
 ) -> None:
     """Paired difference between two saved runs, per track."""
     try:
@@ -305,8 +313,9 @@ def eval_compare(
             raise _fail(f"no saved run for {name!r}, run `atlas eval run` first")
         runs.append(Run.load(path))
     for track in loaded.tracks:
-        typer.echo(f"{track.name}: {other} minus {base}, mean [95% interval]")
-        typer.echo(report.comparison(runs[0], runs[1], track.name))
+        which = f"{track.name} {split}" if split else track.name
+        typer.echo(f"{which}: {other} minus {base}, mean [95% interval]")
+        typer.echo(report.comparison(runs[0], runs[1], track.name, split))
 
 
 @eval_app.command("sheet")

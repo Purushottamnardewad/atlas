@@ -151,8 +151,9 @@ Every question and a link to its gold answer is in
 
 Each retriever returns a ranked list of symbols out of the 41,763 in the repo.
 
-- **Right symbol** is strict: the result has to be the gold function itself. A method of
-  a gold class or the class around a gold method does not count.
+- **Right symbol**: the result has to be the gold function itself, or a function defined
+  inside it (a closure is part of the function that contains it). A method of a gold
+  class does not count, and neither does the class around a gold method.
 - **Right file** is the same ranking with repeated files removed.
 - `hit@k` is the share of questions with a gold answer in the top k, `mrr` is the mean
   of 1/rank of the first one (0 below rank 10).
@@ -168,7 +169,7 @@ Curated, right symbol:
 
 | Retriever | hit@1 | hit@5 | hit@10 | mrr |
 |---|---|---|---|---|
-| grep | 0.07 [0.03, 0.12] | 0.22 [0.15, 0.29] | 0.30 [0.22, 0.38] | 0.13 [0.08, 0.18] |
+| grep | 0.07 [0.03, 0.12] | 0.23 [0.16, 0.31] | 0.31 [0.23, 0.40] | 0.13 [0.09, 0.18] |
 | bm25 | 0.08 [0.04, 0.13] | 0.16 [0.10, 0.23] | 0.26 [0.19, 0.34] | 0.12 [0.08, 0.18] |
 
 Curated, right file:
@@ -176,14 +177,14 @@ Curated, right file:
 | Retriever | hit@1 | hit@5 | hit@10 | mrr |
 |---|---|---|---|---|
 | grep | 0.15 [0.10, 0.21] | 0.47 [0.38, 0.56] | 0.63 [0.54, 0.71] | 0.29 [0.23, 0.36] |
-| bm25 | 0.25 [0.17, 0.32] | 0.57 [0.48, 0.65] | 0.71 [0.63, 0.79] | 0.38 [0.32, 0.45] |
+| bm25 | 0.25 [0.17, 0.33] | 0.57 [0.48, 0.65] | 0.71 [0.63, 0.79] | 0.39 [0.32, 0.45] |
 
 Commits, right symbol:
 
 | Retriever | hit@1 | hit@5 | hit@10 | mrr |
 |---|---|---|---|---|
 | grep | 0.09 [0.05, 0.14] | 0.26 [0.20, 0.32] | 0.33 [0.27, 0.40] | 0.17 [0.12, 0.21] |
-| bm25 | 0.09 [0.05, 0.13] | 0.19 [0.14, 0.25] | 0.26 [0.20, 0.33] | 0.13 [0.09, 0.17] |
+| bm25 | 0.09 [0.05, 0.13] | 0.19 [0.14, 0.25] | 0.27 [0.20, 0.33] | 0.13 [0.09, 0.17] |
 
 Commits, right file:
 
@@ -201,7 +202,7 @@ What these say:
   does. That is the case for splitting identifiers.
 - On the curated questions, test code takes 41% (grep) to 61% (bm25) of the top-10
   slots. Tests mention the same words as the code they test, usually more often.
-- For 177 of the 309 questions neither baseline has the right function in its top 10.
+- For 175 of the 309 questions neither baseline has the right function in its top 10.
 
 ### Running it
 
@@ -222,8 +223,9 @@ retriever beats another.
 ### Limits
 
 - One codebase. Django is large and well documented; numbers will differ elsewhere.
-- Commit subjects name the thing they fix more often than a newcomer would (29% of the
-  words in the gold names appear in the question, against 18% for curated).
+- Commit subjects name the thing they fix more often than a newcomer would (37% of the
+  words in the gold names appear in the question, against 28% for curated, counting
+  inflected forms like "settings" for `setting`).
 - A commit's gold answer is every function it touched, including the odd incidental one.
   That lowers scores for everything equally, so comparisons still hold.
 

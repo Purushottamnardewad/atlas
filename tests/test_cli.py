@@ -131,7 +131,7 @@ def billing_benchmark(cli_db, tmp_path):
 def test_eval_check_passes_and_reports_missing_gold(billing_benchmark):
     ok = runner.invoke(app, ["eval", "check", str(billing_benchmark)])
     assert ok.exit_code == 0, ok.output
-    assert "curated      2 questions, 2 gold symbols" in ok.output
+    assert "curated      2 questions (0 dev, 2 test), 2 gold symbols" in ok.output
 
     curated = billing_benchmark / "curated.toml"
     curated.write_text(curated.read_text().replace("billing.send", "billing.dispatch"))

@@ -123,8 +123,24 @@ def test_talking_about_the_same_thing_is_not_a_leak():
     assert not bench.leaked_names(question("Where is the user saved at login?", "auth.login"))
 
 
+def test_split_is_stable_and_roughly_even():
+    splits = [Question(f"q{i}", "curated", "?", ["a.b"]).split for i in range(400)]
+
+    assert Question("url-resolve", "curated", "?", ["a.b"]).split == (
+        Question("url-resolve", "commits", "something else", ["c.d"]).split
+    )
+    assert set(splits) == {"dev", "test"}
+    assert 160 < splits.count("dev") < 240
+
+
+def test_name_overlap_counts_inflected_forms():
+    q = question("Where are sensitive settings blanked?", "debug.Filter.cleanse_setting")
+
+    assert bench.name_overlap(q) == 0.5
+
+
 def test_name_overlap():
-    assert bench.name_overlap(question("Where are tags stripped?", "html.strip_tags")) == 0.5
+    assert bench.name_overlap(question("Where are tags stripped?", "html.strip_tags")) == 1.0
     assert bench.name_overlap(question("Where is markup removed?", "html.strip_tags")) == 0.0
     assert bench.name_overlap(question("strip all tags", "html.strip_tags")) == 1.0
 

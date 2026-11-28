@@ -11,23 +11,23 @@ def _cell(estimate: Estimate) -> str:
     return f"{estimate.mean:.2f} [{estimate.low:.2f}, {estimate.high:.2f}]"
 
 
-def text_table(runs: list[Run], level: str, track: str | None) -> str:
+def text_table(runs: list[Run], level: str, track: str | None, split: str | None = None) -> str:
     width = max(len(r.retriever) for r in runs)
     lines = [f"{'':<{width}}  " + "  ".join(f"{c:<17}" for c in COLUMNS)]
     for run in runs:
-        summary = run.summary(level, track)
+        summary = run.summary(level, track, split)
         cells = "  ".join(f"{_cell(summary[c]):<17}" for c in COLUMNS)
         lines.append(f"{run.retriever:<{width}}  {cells}")
     return "\n".join(lines)
 
 
-def markdown_table(runs: list[Run], level: str, track: str | None) -> str:
+def markdown_table(runs: list[Run], level: str, track: str | None, split: str | None = None) -> str:
     lines = [
         "| Retriever | " + " | ".join(COLUMNS) + " |",
         "|---|" + "---|" * len(COLUMNS),
     ]
     for run in runs:
-        summary = run.summary(level, track)
+        summary = run.summary(level, track, split)
         lines.append(
             f"| {run.retriever} | " + " | ".join(_cell(summary[c]) for c in COLUMNS) + " |"
         )
@@ -67,10 +67,10 @@ def question_sheet(benchmark: Benchmark, gold: dict[str, list[GoldSymbol]]) -> s
     return "\n".join(out)
 
 
-def comparison(base: Run, other: Run, track: str | None) -> str:
+def comparison(base: Run, other: Run, track: str | None, split: str | None = None) -> str:
     """How much `other` gains over `base`, question by question."""
-    theirs = {r.id: r for r in other.results if track is None or r.track == track}
-    pairs = [(r, theirs[r.id]) for r in base.results if r.id in theirs]
+    theirs = {r.id: r for r in other.select(track, split)}
+    pairs = [(r, theirs[r.id]) for r in base.select(track, split) if r.id in theirs]
     lines = []
     for level in ("symbol", "file"):
         for label, score in (("hit@10", lambda ranks: hit_at(ranks, 10)), ("mrr", reciprocal_rank)):

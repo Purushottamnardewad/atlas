@@ -7,7 +7,7 @@ the one the benchmark is pinned to.
 
 Questions of the kind someone new to the codebase asks, worded without the name of the function that answers them.
 
-Average share of the answer's name that appears in the question: 18%.
+Average share of the answer's name that appears in the question: 28%.
 
 **url-resolve**: Where is the path of an incoming request matched against the URL patterns to pick a view?
 - [`django.urls.resolvers.URLResolver.resolve`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/urls/resolvers.py#L660-L706) (django/urls/resolvers.py:660-706)
@@ -17,6 +17,7 @@ Average share of the answer's name that appears in the question: 18%.
 
 **view-call**: Where is the view function actually called, and its return value checked to be a response?
 - [`django.core.handlers.base.BaseHandler._get_response`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/core/handlers/base.py#L174-L226) (django/core/handlers/base.py:174-226)
+- [`django.core.handlers.base.BaseHandler._get_response_async`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/core/handlers/base.py#L228-L298) (django/core/handlers/base.py:228-298)
 
 **exception-to-response**: Where does an exception raised inside a view get converted into a 404, 403 or 500 response?
 - [`django.core.handlers.exception.response_for_exception`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/core/handlers/exception.py#L63-L158) (django/core/handlers/exception.py:63-158)
@@ -64,7 +65,7 @@ Average share of the answer's name that appears in the question: 18%.
 - [`django.utils.http.url_has_allowed_host_and_scheme`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/utils/http.py#L242-L269) (django/utils/http.py:242-269)
 - [`django.utils.http._url_has_allowed_host_and_scheme`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/utils/http.py#L272-L299) (django/utils/http.py:272-299)
 
-**debug-hide-secrets**: Where are the values of sensitive-looking settings, such as secret keys and API tokens, blanked out on the debug error page?
+**debug-hide-secrets**: Where are sensitive-looking configuration values, such as secret keys and API tokens, blanked out on the debug error page?
 - [`django.views.debug.SafeExceptionReporterFilter.cleanse_setting`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/views/debug.py#L119-L146) (django/views/debug.py:119-146)
 
 **cbv-dispatch**: Where does a class-based view pick the handler method for the HTTP verb of the request?
@@ -98,9 +99,7 @@ Average share of the answer's name that appears in the question: 18%.
 
 **password-rehash**: Where is a stored password hash upgraded to the current algorithm after the user enters the right password?
 - [`django.contrib.auth.base_user.AbstractBaseUser.check_password`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/base_user.py#L97-L109) (django/contrib/auth/base_user.py:97-109)
-- [`django.contrib.auth.base_user.AbstractBaseUser.check_password.setter`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/base_user.py#L103-L107) (django/contrib/auth/base_user.py:103-107)
 - [`django.contrib.auth.base_user.AbstractBaseUser.acheck_password`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/base_user.py#L111-L120) (django/contrib/auth/base_user.py:111-120)
-- [`django.contrib.auth.base_user.AbstractBaseUser.acheck_password.setter`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/base_user.py#L114-L118) (django/contrib/auth/base_user.py:114-118)
 - [`django.contrib.auth.hashers.check_password`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/hashers.py#L72-L83) (django/contrib/auth/hashers.py:72-83)
 - [`django.contrib.auth.hashers.acheck_password`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/hashers.py#L86-L91) (django/contrib/auth/hashers.py:86-91)
 - [`django.contrib.auth.hashers.verify_password`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/auth/hashers.py#L36-L69) (django/contrib/auth/hashers.py:36-69)
@@ -216,7 +215,6 @@ Average share of the answer's name that appears in the question: 18%.
 
 **string-relation-resolved**: How is a relation declared with the model's name as a string hooked up once that model has been loaded?
 - [`django.db.models.fields.related.RelatedField.contribute_to_class`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/fields/related.py#L349-L380) (django/db/models/fields/related.py:349-380)
-- [`django.db.models.fields.related.RelatedField.contribute_to_class.resolve_related_class`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/fields/related.py#L374-L376) (django/db/models/fields/related.py:374-376)
 - [`django.db.models.fields.related.lazy_related_operation`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/db/models/fields/related.py#L70-L88) (django/db/models/fields/related.py:70-88)
 - [`django.apps.registry.Apps.lazy_model_operation`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/apps/registry.py#L387-L425) (django/apps/registry.py:387-425)
 
@@ -421,7 +419,7 @@ Average share of the answer's name that appears in the question: 18%.
 
 Subjects of ticket-fixing commits made between the 5.1 and 5.2 releases. The gold answers are the functions each commit changed, limited to ones that already existed in 5.1.
 
-Average share of the answer's name that appears in the question: 29%.
+Average share of the answer's name that appears in the question: 37%.
 
 **commit-b049bec7cf**: Dropped support for PostgreSQL 13 and PostGIS 3.0.
 - [`django.contrib.gis.db.backends.postgis.operations.PostGISOperations.spatial_version`](https://github.com/django/django/blob/373cb3037fe4e67adbac9ac43340391e859aa957/django/contrib/gis/db/backends/postgis/operations.py#L183-L211) (django/contrib/gis/db/backends/postgis/operations.py:183-211)

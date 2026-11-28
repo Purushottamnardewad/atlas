@@ -1,8 +1,13 @@
 """Run a retriever over a benchmark and score what comes back.
 
-Symbol level is strict: a result counts only if it is the gold symbol itself.
-A method of a gold class doesn't count and neither does the class around a
-gold method, otherwise anything inside a 2000-line class would be a hit.
+A result counts for a gold symbol when it is that symbol, or when it is
+defined inside a gold function or method. A closure is part of the function
+that contains it: you cannot point at `inner` in a decorator without pointing
+into the decorator.
+
+Classes get no such allowance. A method of a gold class doesn't count and
+neither does the class around a gold method, otherwise anything inside a
+2000-line class would be a hit.
 
 File level uses the same ranking with repeats of a file removed, so it
 answers the easier question "did it get me to the right file".
@@ -23,10 +28,22 @@ from atlas.retrieval.base import Retriever
 DEPTH = 100
 
 
+@dataclass(slots=True, frozen=True)
+class Located:
+    """A symbol and where it sits."""
+
+    symbol_id: int
+    name: str
+    path: str
+    start_line: int
+    end_line: int
+
+
 @dataclass(slots=True)
 class QuestionResult:
     id: str
     track: str
+    split: str
     symbol_ranks: list[int | None]
     file_ranks: list[int | None]
     top: list[str]
@@ -40,9 +57,17 @@ class Run:
     seconds_per_query: float
     results: list[QuestionResult] = field(default_factory=list)
 
-    def summary(self, level: str, track: str | None = None) -> dict[str, Estimate]:
-        chosen = [r for r in self.results if track is None or r.track == track]
-        return summarize([getattr(r, f"{level}_ranks") for r in chosen])
+    def select(self, track: str | None = None, split: str | None = None) -> list[QuestionResult]:
+        return [
+            r
+            for r in self.results
+            if (track is None or r.track == track) and (split is None or r.split == split)
+        ]
+
+    def summary(
+        self, level: str, track: str | None = None, split: str | None = None
+    ) -> dict[str, Estimate]:
+        return summarize([getattr(r, f"{level}_ranks") for r in self.select(track, split)])
 
     @classmethod
     def load(cls, path: Path) -> "Run":
@@ -62,40 +87,46 @@ class Run:
         path.write_text(json.dumps(payload, indent=1) + "\n")
 
 
-def load_symbols(conn: psycopg.Connection, repo_id: int) -> dict[int, tuple[str, str]]:
-    """symbol id -> (qualified name, file path), for everything in the repo."""
+def load_symbols(conn: psycopg.Connection, repo_id: int) -> dict[int, Located]:
     rows = conn.execute(
         """
-        select s.id, s.qualified_name, f.path
+        select s.id, s.qualified_name, f.path, s.start_line, s.end_line
         from symbols s join files f on f.id = s.file_id
         where s.repo_id = %s
         """,
         (repo_id,),
     )
-    return {symbol_id: (name, path) for symbol_id, name, path in rows}
+    return {row[0]: Located(*row) for row in rows}
+
+
+def _answers(hit: Located, gold: GoldSymbol) -> bool:
+    if hit.symbol_id == gold.symbol_id:
+        return True
+    return (
+        gold.kind in ("function", "method")
+        and hit.path == gold.path
+        and gold.start_line <= hit.start_line
+        and hit.end_line <= gold.end_line
+    )
 
 
 def score_question(
-    gold: list[GoldSymbol], ranked: list[tuple[int, str]]
+    gold: list[GoldSymbol], ranked: list[Located]
 ) -> tuple[list[int | None], list[int | None]]:
-    """Rank at which each gold symbol, and each gold file, first shows up.
-
-    `ranked` is (symbol id, file path) per result, best first.
-    """
-    position = {g.symbol_id: i for i, g in enumerate(gold)}
+    """Rank at which each gold symbol, and each gold file, first shows up."""
     symbol_ranks: list[int | None] = [None] * len(gold)
     gold_files = sorted({g.path for g in gold})
     file_ranks: list[int | None] = [None] * len(gold_files)
 
     files_seen: list[str] = []
-    for rank, (symbol_id, path) in enumerate(ranked, start=1):
-        i = position.get(symbol_id)
-        if i is not None and symbol_ranks[i] is None:
-            symbol_ranks[i] = rank
-        if path not in files_seen:
-            files_seen.append(path)
-            if path in gold_files:
-                file_ranks[gold_files.index(path)] = len(files_seen)
+    for rank, hit in enumerate(ranked, start=1):
+        for i, g in enumerate(gold):
+            if symbol_ranks[i] is None and _answers(hit, g):
+                symbol_ranks[i] = rank
+        if hit.path not in files_seen:
+            files_seen.append(hit.path)
+            if hit.path in gold_files:
+                file_ranks[gold_files.index(hit.path)] = len(files_seen)
     return symbol_ranks, file_ranks
 
 
@@ -103,7 +134,7 @@ def run_benchmark(
     benchmark: Benchmark,
     gold: dict[str, list[GoldSymbol]],
     retriever: Retriever,
-    symbols: dict[int, tuple[str, str]],
+    symbols: dict[int, Located],
     track: str | None = None,
 ) -> Run:
     questions = benchmark.in_track(track)
@@ -111,15 +142,16 @@ def run_benchmark(
     started = time.perf_counter()
     for question in questions:
         hits = retriever.search(question.question, DEPTH)
-        ranked = [(h.symbol_id, symbols[h.symbol_id][1]) for h in hits]
+        ranked = [symbols[h.symbol_id] for h in hits]
         symbol_ranks, file_ranks = score_question(gold[question.id], ranked)
         run.results.append(
             QuestionResult(
                 id=question.id,
                 track=question.track,
+                split=question.split,
                 symbol_ranks=symbol_ranks,
                 file_ranks=file_ranks,
-                top=[symbols[h.symbol_id][0] for h in hits[:10]],
+                top=[hit.name for hit in ranked[:10]],
             )
         )
     if questions:
