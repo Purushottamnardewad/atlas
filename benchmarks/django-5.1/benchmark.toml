@@ -18,3 +18,8 @@ description = "Subjects of ticket-fixing commits made between the 5.1 and 5.2 re
 [impact]
 file = "impact.jsonl"
 tool = "jedi 0.20.1"
+
+# questions about things Django does not have. used when scoring answers, to
+# see whether Atlas declines instead of making something up
+[answers]
+unanswerable = "unanswerable.toml"

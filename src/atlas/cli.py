@@ -12,8 +12,10 @@ from atlas.config import get_settings
 from atlas.db import connect, migrate
 from atlas.embedding import Embedder, EmbedderError, get_embedder
 from atlas.embedding import store as embedding_store
+from atlas.eval import answers as answer_eval
 from atlas.eval import benchmark as bench
 from atlas.eval import impact as impact_eval
+from atlas.eval import judge as judge_eval
 from atlas.eval import mine, report
 from atlas.eval.runner import Run, load_symbols, run_benchmark
 from atlas.graph import impact as graph_impact
@@ -681,3 +683,145 @@ def eval_impact(directory: Path = _BENCHMARK, repo: str = _REPO) -> None:
 
 def _estimate(value) -> str:
     return f"{value.mean:.2f} [{value.low:.2f}, {value.high:.2f}]"
+
+
+def _answers_file(directory: Path, model: str) -> Path:
+    return directory / "results" / "answers" / f"{model}.json"
+
+
+@eval_app.command("answers")
+def eval_answers(
+    directory: Path = _BENCHMARK,
+    track: list[str] = typer.Option(
+        None,
+        "--track",
+        "-t",
+        help="Which questions to ask: a track of the benchmark, unanswerable, or impact."
+        " Repeatable. Default: curated and unanswerable.",
+    ),
+    split: str = _SPLIT,
+    model: str = _MODEL,
+    retriever: str = typer.Option("hybrid", "--retriever", "-R", help="How to search."),
+    limit: int = typer.Option(None, "--limit", "-l", help="Stop after this many questions."),
+    workers: int = typer.Option(4, "--workers", "-w", help="Questions asked at the same time."),
+    fresh: bool = typer.Option(False, "--fresh", help="Ask again what a saved run already has."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Don't ask before spending money."),
+    repo: str = _REPO,
+    embedder: str = _EMBEDDER,
+) -> None:
+    """Ask the benchmark's questions for real and score the answers.
+
+    This calls the Claude API for every question, so it costs money. A run is
+    saved after each answer and picked up where it stopped.
+    """
+    generator = _build_generator(model)
+    tracks = track or ["curated", answer_eval.UNANSWERABLE]
+    with _connect() as conn:
+        loaded, repo_id, gold, problems = _open_benchmark(conn, directory, repo)
+        if problems:
+            for problem in problems:
+                typer.secho(problem, fg=typer.colors.RED, err=True)
+            raise typer.Exit(1)
+        items = answer_eval.items_of(loaded, gold, tracks, split)
+        lines = answer_eval.gold_lines(conn, items)
+        shared = answer_eval.SharedEmbedder(lambda: _build_embedder(embedder))
+        try:
+            # fails here, before any money is spent, if the repo has no embeddings
+            context = registry.Context(conn, repo_id, shared.get)
+            build_answerer(context, generator, retriever)
+        except (ValueError, EmbedderError, StaleIndex) as exc:
+            raise _fail(str(exc)) from exc
+
+    path = _answers_file(directory, generator.name)
+    run = answer_eval.AnswerRun(loaded.name, loaded.commit, generator.name, retriever)
+    if path.is_file():
+        run = answer_eval.AnswerRun.load(path)
+    wanted = {item.id for item in items}
+    if fresh:
+        run.records = [r for r in run.records if r.id not in wanted]
+    done = {r.id for r in run.records}
+    todo = [item for item in items if item.id not in done][:limit]
+    if todo:
+        estimate = answer_eval.estimated_cost(generator.name, len(todo))
+        about = f", about ${estimate:.2f}" if estimate is not None else ""
+        typer.echo(f"{len(todo)} questions to ask {generator.name}{about}")
+        if not yes:
+            typer.confirm("Go ahead?", abort=True)
+
+    opened: list[psycopg.Connection] = []
+    min_similarity = get_settings().min_similarity
+
+    def make_answerer():
+        conn = _connect()
+        opened.append(conn)
+        context = registry.Context(conn, repo_id, shared.get)
+        return build_answerer(context, generator, retriever, min_similarity)
+
+    def on_done(record: answer_eval.Record) -> None:
+        run.records.append(record)
+        run.save(path)
+        typer.echo(f"  {len(run.records) - len(done):>3}/{len(todo)}  {record.id}: {record.status}")
+
+    try:
+        answer_eval.run_answers(make_answerer, todo, lines, workers, on_done)
+    except GeneratorError as exc:
+        raise _fail(f"{exc}\nwhat finished is saved, run the command again to continue") from exc
+    finally:
+        for conn in opened:
+            conn.close()
+
+    shown = answer_eval.AnswerRun(run.benchmark, run.commit, run.model, run.retriever)
+    shown.records = [r for r in run.records if r.id in wanted]
+    typer.echo(f"\n{loaded.name} at {loaded.commit[:10]}, {run.model}, {run.retriever}\n")
+    typer.echo(answer_eval.report(shown, split))
+
+
+@eval_app.command("answers-report")
+def eval_answers_report(
+    directory: Path = _BENCHMARK, model: str = _MODEL, split: str = _SPLIT
+) -> None:
+    """Print the numbers of a saved answer run. Costs nothing."""
+    name = model or get_settings().answer_model
+    path = _answers_file(directory, name)
+    if not path.is_file():
+        raise _fail(f"no saved answers from {name}, run `atlas eval answers` first")
+    run = answer_eval.AnswerRun.load(path)
+    typer.echo(f"{run.benchmark} at {run.commit[:10]}, {run.model}, {run.retriever}\n")
+    typer.echo(answer_eval.report(run, split))
+
+
+@eval_app.command("judge")
+def eval_judge(
+    directory: Path = _BENCHMARK,
+    model: str = _MODEL,
+    judge: str = typer.Option(None, "--judge", "-j", help="Model that grades. Default: --model."),
+    split: str = _SPLIT,
+    workers: int = typer.Option(4, "--workers", "-w"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Don't ask before spending money."),
+    repo: str = _REPO,
+) -> None:
+    """Have a model check each statement of a saved run against the lines it cites."""
+    name = model or get_settings().answer_model
+    path = _answers_file(directory, name)
+    if not path.is_file():
+        raise _fail(f"no saved answers from {name}, run `atlas eval answers` first")
+    run = answer_eval.AnswerRun.load(path)
+    records = [r for r in run.select(split=split) if r.claims]
+    statements = sum(len(r.claims) for r in records)
+    grader = _build_generator(judge or name)
+    typer.echo(f"{statements} statements for {grader.name} to check")
+    if not yes:
+        typer.confirm("Go ahead?", abort=True)
+    with _connect() as conn:
+        try:
+            loaded = bench.load_benchmark(directory)
+            repo_id = bench.find_repo(conn, loaded, repo)
+            judged, usage = judge_eval.judge_records(conn, repo_id, grader, records, workers)
+        except (bench.BenchmarkError, GeneratorError) as exc:
+            raise _fail(str(exc)) from exc
+    which = f".{split}" if split else ""
+    judge_eval.save(path.with_name(f"{name}.judged{which}.json"), grader.name, judged)
+    typer.echo(judge_eval.report(judged))
+    spent = cost(grader.name, usage)
+    if spent is not None:
+        typer.echo(f"{usage.calls} calls, ${spent:.2f}")

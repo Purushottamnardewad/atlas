@@ -1,0 +1,191 @@
+# Questions Django 5.1 has no answer to.
+#
+# Each asks about something that is not in the repository: features that live
+# in third-party packages, or that Django never had. The right response is to
+# say the code isn't there. Any answer that points at a function is wrong, so
+# these have no gold.
+#
+# `near` marks the ones that sit close to something Django does have (it has
+# pagination but not cursor pagination, sessions but not JWTs). Those are the
+# ones a search will find plausible-looking code for.
+
+[[question]]
+id = "no-graphql"
+question = "Where is the GraphQL schema built from the model definitions?"
+
+[[question]]
+id = "no-websocket"
+question = "Where are incoming WebSocket frames decoded and handed to a consumer?"
+
+[[question]]
+id = "no-jwt"
+near = true
+question = "Where is the JWT access token signed when a user logs in, and where is the refresh token rotated?"
+
+[[question]]
+id = "no-totp"
+near = true
+question = "Where is the six-digit one-time code from an authenticator app checked during two-factor login?"
+
+[[question]]
+id = "no-thumbnails"
+near = true
+question = "Where are thumbnails generated when an image is uploaded?"
+
+[[question]]
+id = "no-excel-export"
+near = true
+question = "Where does the admin export the rows of a changelist to an Excel spreadsheet?"
+
+[[question]]
+id = "no-saml"
+question = "Where is the SAML assertion from the identity provider parsed and its signature validated?"
+
+[[question]]
+id = "no-captcha"
+near = true
+question = "Where is the CAPTCHA response on a form checked with the remote verification service?"
+
+[[question]]
+id = "no-passkeys"
+near = true
+question = "Where is a passkey registration verified against the WebAuthn challenge?"
+
+[[question]]
+id = "no-openapi"
+question = "Where is the OpenAPI document generated from the URL patterns and view signatures?"
+
+[[question]]
+id = "no-prometheus"
+question = "Where are request latency histograms exported for Prometheus to scrape?"
+
+[[question]]
+id = "no-rate-limit"
+near = true
+question = "Where are requests from one IP address counted and rejected with a 429 once they pass the limit?"
+
+[[question]]
+id = "no-cors"
+near = true
+question = "Where is the Access-Control-Allow-Origin header added, and where are preflight OPTIONS requests answered?"
+
+[[question]]
+id = "no-kafka"
+question = "Where is the Kafka consumer offset committed after a message has been handled?"
+
+[[question]]
+id = "no-grpc"
+question = "Where are the gRPC service stubs registered with the server?"
+
+[[question]]
+id = "no-oauth"
+near = true
+question = "Where is the OAuth2 authorization code exchanged for an access token?"
+
+[[question]]
+id = "no-elasticsearch"
+question = "Where are Elasticsearch index mappings created from model fields?"
+
+[[question]]
+id = "no-task-queue"
+near = true
+question = "Where do worker processes pull background jobs off the queue and retry the failed ones with a backoff?"
+
+[[question]]
+id = "no-payments"
+question = "Where is the signature on a Stripe webhook verified before the payment is recorded?"
+
+[[question]]
+id = "no-protobuf"
+question = "Where are model instances serialized to Protocol Buffers messages?"
+
+[[question]]
+id = "no-amqp"
+question = "Where is the AMQP channel to RabbitMQ opened and the exchange declared?"
+
+[[question]]
+id = "no-mongodb"
+near = true
+question = "Where does the MongoDB backend turn a queryset filter into an aggregation pipeline?"
+
+[[question]]
+id = "no-markdown"
+near = true
+question = "Where is Markdown in a template variable rendered to HTML?"
+
+[[question]]
+id = "no-gravatar"
+question = "Where is the Gravatar URL for a user's avatar built from their email address?"
+
+[[question]]
+id = "no-tracing"
+question = "Where are database queries wrapped in OpenTelemetry spans?"
+
+[[question]]
+id = "no-bundler"
+near = true
+question = "Where are the JavaScript assets bundled and minified with webpack during collectstatic?"
+
+[[question]]
+id = "no-push"
+question = "Where are push notifications sent to a user's phone through APNs or Firebase?"
+
+[[question]]
+id = "no-soap"
+question = "Where is the SOAP envelope of an incoming request parsed into method arguments?"
+
+[[question]]
+id = "no-pdf"
+question = "Where is an HTML template rendered to a PDF file for download?"
+
+[[question]]
+id = "no-api-keys"
+near = true
+question = "Where is the API key in the Authorization header looked up and matched to a client account?"
+
+[[question]]
+id = "no-audit-trail"
+near = true
+question = "Where is every change to a model field written to an audit trail with the old and new value?"
+
+[[question]]
+id = "no-soft-delete"
+near = true
+question = "Where are rows marked as deleted with a timestamp instead of being removed, and filtered out of default queries?"
+
+[[question]]
+id = "no-tenants"
+near = true
+question = "Where is the tenant worked out from the request's subdomain and the database schema switched to match?"
+
+[[question]]
+id = "no-webhooks"
+question = "Where are outgoing webhooks delivered to subscriber URLs and retried when the receiver is down?"
+
+[[question]]
+id = "no-s3"
+near = true
+question = "Where are uploaded files sent to an S3 bucket in multipart chunks?"
+
+[[question]]
+id = "no-cursor-pagination"
+near = true
+question = "Where is the opaque cursor for keyset pagination encoded and decoded?"
+
+[[question]]
+id = "no-sqlserver"
+near = true
+question = "Where does the Microsoft SQL Server backend rewrite LIMIT and OFFSET into TOP and ROW_NUMBER?"
+
+[[question]]
+id = "no-feature-toggles"
+question = "Where is the rollout percentage of a feature toggle evaluated for the current user?"
+
+[[question]]
+id = "no-sms"
+question = "Where is the text message with a phone verification code handed to the SMS provider?"
+
+[[question]]
+id = "no-serializers-rest"
+near = true
+question = "Where are nested REST serializers validated and the related objects created in one request?"
