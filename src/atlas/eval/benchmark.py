@@ -87,7 +87,8 @@ def load_benchmark(directory: Path | str) -> Benchmark:
     meta = tomllib.loads(manifest.read_text())
     try:
         benchmark = Benchmark(meta["name"], meta["repo"], meta["commit"], directory)
-        tracks = [Track(**t) for t in meta["track"]]
+        # a benchmark may have retrieval tracks, impact gold, or both
+        tracks = [Track(**t) for t in meta.get("track", [])]
     except (KeyError, TypeError) as exc:
         raise BenchmarkError(f"{manifest}: missing or unexpected field ({exc})") from exc
 

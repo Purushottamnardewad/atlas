@@ -53,7 +53,7 @@ def test_index_then_query(cli_db, tmp_path):
     indexed = runner.invoke(app, ["index", str(root)])
     assert indexed.exit_code == 0, indexed.output
     assert "1 seen, 1 parsed" in indexed.output
-    assert "symbols  5" in indexed.output
+    assert "symbols     5" in indexed.output
 
     again = runner.invoke(app, ["index", str(root)])
     assert "0 parsed, 1 unchanged" in again.output

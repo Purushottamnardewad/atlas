@@ -10,14 +10,17 @@ from atlas.db import connect, migrate
 from atlas.embedding import Embedder, EmbedderError, get_embedder
 from atlas.embedding import store as embedding_store
 from atlas.eval import benchmark as bench
+from atlas.eval import impact as impact_eval
 from atlas.eval import mine, report
 from atlas.eval.runner import Run, load_symbols, run_benchmark
+from atlas.graph import impact as graph_impact
 from atlas.graph import queries
 from atlas.indexing import IndexReport, index_repo
 from atlas.indexing.discover import NotAGitRepo
 from atlas.indexing.indexer import RepoNameTaken
 from atlas.retrieval import registry
 from atlas.retrieval.documents import StaleIndex
+from atlas.retrieval.text import is_test_path
 
 app = typer.Typer(help="Atlas: codebase intelligence for large repositories.", no_args_is_help=True)
 db_app = typer.Typer(help="Database housekeeping.", no_args_is_help=True)
@@ -102,24 +105,26 @@ def index(
 def _print_report(r: IndexReport) -> None:
     typer.echo(f"{r.repo}: indexed in {r.seconds:.1f}s")
     typer.echo(
-        f"  files    {r.files_seen} seen, {r.files_parsed} parsed, "
+        f"  files       {r.files_seen} seen, {r.files_parsed} parsed, "
         f"{r.files_unchanged} unchanged, {r.files_removed} removed"
     )
     if r.files_with_errors:
         typer.echo(
-            f"           {r.files_with_errors} with syntax errors (indexed as far as possible)"
+            f"              {r.files_with_errors} with syntax errors (indexed as far as possible)"
         )
-    typer.echo(f"  symbols  {r.symbols}")
-    typer.echo(f"  chunks   {r.chunks}")
-    for kind in ("imports", "inherits", "calls"):
+    typer.echo(f"  symbols     {r.symbols}")
+    typer.echo(f"  chunks      {r.chunks}")
+    if r.embeddings_kept:
+        typer.echo(f"              {r.embeddings_kept} embeddings kept, their text is unchanged")
+    for kind in ("imports", "inherits", "calls", "references"):
         parts = [
             f"{r.edges[f'{kind}.{level}']} {level}"
             for level in ("high", "medium", "low")
             if r.edges[f"{kind}.{level}"]
         ]
         total = sum(count for key, count in r.edges.items() if key.startswith(f"{kind}."))
-        detail = f" ({', '.join(parts)})" if kind == "calls" and parts else ""
-        typer.echo(f"  {kind:<8} {total} edges{detail}")
+        detail = f" ({', '.join(parts)})" if kind in ("calls", "references") and parts else ""
+        typer.echo(f"  {kind:<11} {total} edges{detail}")
 
     calls = {k.split(".", 1)[1]: v for k, v in r.outcomes.items() if k.startswith("calls.")}
     if calls:
@@ -183,21 +188,75 @@ def callees(
     _show_neighbours(symbol, repo, incoming=False)
 
 
+def _one_symbol(conn: psycopg.Connection, repo: str | None, symbol: str) -> queries.SymbolHit:
+    """The single symbol a name refers to, or exit listing the candidates."""
+    try:
+        target = queries.get_repo(conn, repo)
+    except LookupError as exc:
+        raise _fail(str(exc)) from exc
+    matches = queries.lookup_symbol(conn, target.id, symbol)
+    if not matches:
+        raise _fail(f"no symbol matches {symbol!r}, try `atlas symbols {symbol}`")
+    # a property's getter and setter, or @overload variants, are one name in one
+    # place. that is one thing to ask about, not an ambiguity
+    same_thing = len({(m.qualified_name, m.path) for m in matches}) == 1
+    if len(matches) > 1 and not same_thing:
+        typer.secho(f"{symbol!r} matches more than one symbol:", err=True)
+        for hit in matches[:20]:
+            typer.echo(f"  {hit.kind:<8} {hit.qualified_name}  {hit.location}", err=True)
+        raise typer.Exit(1)
+    return matches[0]
+
+
+@app.command()
+def impact(
+    symbol: str = typer.Argument(..., help="Qualified name, or the end of one: Client.send"),
+    repo: str = _REPO,
+    depth: int = typer.Option(2, "--depth", "-d", help="How many steps back to follow."),
+    confidence: str = typer.Option(
+        "medium", "--confidence", "-c", help="Weakest link to accept: high, medium or low."
+    ),
+) -> None:
+    """Show what depends on a symbol, directly and through other code.
+
+    For a class this includes whatever depends on its methods.
+    """
+    if confidence not in graph_impact.LEVELS:
+        raise _fail(f"confidence must be one of: {', '.join(graph_impact.LEVELS)}")
+    with _connect() as conn:
+        found = _one_symbol(conn, repo, symbol)
+        result = graph_impact.dependents(conn, found.id, depth=depth, min_confidence=confidence)
+
+    typer.echo(f"{found.kind} {found.qualified_name}  {found.location}")
+    if not result:
+        typer.echo("  nothing in this repo depends on it, as far as the graph can tell")
+        return
+    for distance in range(1, depth + 1):
+        level = [d for d in result if d.distance == distance]
+        if not level:
+            break
+        typer.echo("direct:" if distance == 1 else f"{distance} steps away:")
+        for d in level:
+            how = {"calls": "calls", "imports": "imports", "inherits": "extends"}.get(
+                d.kind, "uses"
+            )
+            via = "" if distance == 1 else f"  ({how} {d.via})"
+            what = f"{how:<8}" if distance == 1 else ""
+            typer.echo(
+                f"  {d.confidence:<6} {what}{d.symbol.qualified_name}  {d.path}:{d.line}{via}"
+            )
+    files = len({d.path for d in result})
+    tests = sum(1 for d in result if is_test_path(d.path))
+    in_tests = f", {tests} in tests" if tests else ""
+    typer.echo(
+        f"{len(result)} symbol{'s' if len(result) != 1 else ''} in "
+        f"{files} file{'s' if files != 1 else ''}{in_tests}"
+    )
+
+
 def _show_neighbours(symbol: str, repo: str | None, incoming: bool) -> None:
     with _connect() as conn:
-        try:
-            target = queries.get_repo(conn, repo)
-        except LookupError as exc:
-            raise _fail(str(exc)) from exc
-        matches = queries.lookup_symbol(conn, target.id, symbol)
-        if not matches:
-            raise _fail(f"no symbol matches {symbol!r}, try `atlas symbols {symbol}`")
-        if len(matches) > 1:
-            typer.secho(f"{symbol!r} matches more than one symbol:", err=True)
-            for hit in matches[:20]:
-                typer.echo(f"  {hit.kind:<8} {hit.qualified_name}  {hit.location}", err=True)
-            raise typer.Exit(1)
-        found = matches[0]
+        found = _one_symbol(conn, repo, symbol)
         lookup = queries.callers if incoming else queries.callees
         neighbours = lookup(conn, found.id)
 
@@ -449,3 +508,70 @@ def eval_mine(
     for reason, count in stats.items():
         typer.echo(f"{count:>5}  {reason}")
     typer.echo(f"wrote {len(questions)} questions to {directory / target.file}")
+
+
+@eval_app.command("impact-gold")
+def eval_impact_gold(
+    directory: Path = _BENCHMARK,
+    sample: int = typer.Option(None, help="Ask about this many symbols, picked at random."),
+    seed: int = typer.Option(0, help="Seed for the sample."),
+    repo: str = _REPO,
+) -> None:
+    """Rebuild the impact gold file by asking jedi for references. Slow on big repos."""
+    with _connect() as conn:
+        try:
+            loaded = bench.load_benchmark(directory)
+            repo_id = bench.find_repo(conn, loaded, repo)
+            meta, _ = impact_eval.load_impact(directory)
+        except (bench.BenchmarkError, KeyError, FileNotFoundError) as exc:
+            raise _fail(f"{directory}: {exc}") from exc
+        gold, skipped = impact_eval.build_gold(
+            conn,
+            repo_id,
+            sample=sample,
+            seed=seed,
+            progress=lambda done, total: typer.echo(f"  {done}/{total}", err=True),
+        )
+    target = directory / meta["impact"]["file"]
+    mine.write_jsonl(target, gold)
+    references = sum(len(g["dependents"]) for g in gold)
+    typer.echo(f"wrote {len(gold)} symbols with {references} dependents to {target}")
+    if skipped:
+        typer.secho(f"{len(skipped)} symbols skipped because jedi failed on them:", err=True)
+        for name in skipped[:20]:
+            typer.echo(f"  {name}", err=True)
+
+
+@eval_app.command("impact")
+def eval_impact(directory: Path = _BENCHMARK, repo: str = _REPO) -> None:
+    """Compare Atlas' direct dependents with the ones jedi finds."""
+    with _connect() as conn:
+        try:
+            loaded = bench.load_benchmark(directory)
+            repo_id = bench.find_repo(conn, loaded, repo)
+            _, targets = impact_eval.load_impact(directory)
+        except (bench.BenchmarkError, KeyError, FileNotFoundError) as exc:
+            raise _fail(f"{directory}: {exc}") from exc
+        typer.echo(f"{loaded.name}: {len(targets)} symbols, mean [95% interval]")
+        typer.echo(f"{'edges counted':<16} {'precision':<19} {'recall':<19}")
+        for level, label in (("high", "high"), ("medium", "high + medium"), ("low", "all")):
+            tallies = impact_eval.tally(conn, repo_id, targets, level)
+            precision, recall = impact_eval.precision_recall(tallies)
+            typer.echo(f"{label:<16} {_estimate(precision):<19} {_estimate(recall):<19}")
+        typer.echo("")
+        tallies = impact_eval.tally(conn, repo_id, targets, "low")
+        for kind, plural in (
+            ("function", "functions"),
+            ("method", "methods"),
+            ("class", "classes"),
+        ):
+            rows = [t for t in tallies if t.kind == kind]
+            precision, recall = impact_eval.precision_recall(rows)
+            typer.echo(
+                f"{plural:<10} {len(rows):>5}  precision {precision.mean:.2f}"
+                f"  recall {recall.mean:.2f}"
+            )
+
+
+def _estimate(value) -> str:
+    return f"{value.mean:.2f} [{value.low:.2f}, {value.high:.2f}]"
