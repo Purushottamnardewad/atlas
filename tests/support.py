@@ -8,11 +8,18 @@ from textwrap import dedent
 
 from atlas.graph.resolver import FileRow, ImportRow, Options, RefRow, Resolver, SymbolRow
 from atlas.indexing.discover import module_name
-from atlas.parsing import ParsedFile, parse_python
+from atlas.parsing import ParsedFile, parse_python, parse_typescript
+from atlas.parsing.typescript import module_for_path
 
 
 def parse(source: str, module: str = "pkg.mod", is_package: bool = False) -> ParsedFile:
     return parse_python(dedent(source).encode(), module, is_package)
+
+
+def parse_ts(
+    source: str, module: str = "src.app", is_package: bool = False, tsx: bool = False
+) -> ParsedFile:
+    return parse_typescript(dedent(source).encode(), module, is_package, tsx=tsx)
 
 
 def write_repo(root: Path, files: dict[str, str]) -> Path:
@@ -57,9 +64,14 @@ def build_graph(files: dict[str, str], options: Options | None = None) -> Graph:
     file_rows, symbols, imports, refs = [], [], [], []
     next_id = 1
     for file_id, (path, source) in enumerate(files.items(), start=1):
-        module, is_package = module_name(path, package_dirs)
-        parsed = parse(source, module, is_package)
-        file_rows.append(FileRow(file_id, path, module))
+        if path.endswith(".py"):
+            module, is_package = module_name(path, package_dirs)
+            parsed = parse(source, module, is_package)
+            file_rows.append(FileRow(file_id, path, module))
+        else:
+            module, is_package = module_for_path(path)
+            parsed = parse_ts(source, module, is_package, tsx=path.endswith("x"))
+            file_rows.append(FileRow(file_id, path, module, "typescript"))
         ids = list(range(next_id, next_id + len(parsed.symbols)))
         next_id += len(parsed.symbols)
         for symbol_id, s in zip(ids, parsed.symbols, strict=True):
