@@ -5,7 +5,7 @@ import pytest
 from typer.testing import CliRunner
 
 from atlas import cli
-from atlas.answer import prompt
+from atlas.answer import pipeline, prompt
 from atlas.answer.claude import ClaudeGenerator, Generation, GeneratorError, cost
 from atlas.answer.excerpts import Excerpt, load_excerpts, render
 from atlas.answer.model import (
@@ -23,7 +23,7 @@ from atlas.answer.model import (
     Draft,
     Usage,
 )
-from atlas.answer.pipeline import Answerer, named_but_not_shown
+from atlas.answer.pipeline import Answerer, build_answerer, named_but_not_shown
 from atlas.answer.route import asks_about_dependents, named_symbols, route
 from atlas.answer.verify import (
     KnownFile,
@@ -33,8 +33,12 @@ from atlas.answer.verify import (
     settle,
 )
 from atlas.config import get_settings
+from atlas.embedding import store as embedding_store
+from atlas.embedding.hashing import HashingEmbedder
 from atlas.indexing import index_repo
+from atlas.retrieval import registry
 from atlas.retrieval.base import Hit
+from atlas.retrieval.vector import VectorRetriever
 from support import commit_all, write_repo
 
 runner = CliRunner()
@@ -599,6 +603,33 @@ def test_a_question_far_from_everything_never_reaches_the_model(shop):
     assert answer.similarity == 0.4 and answer.usage.calls == 0
     assert model.messages == []
     assert near.ask("Where is tax worked out?").answered
+
+
+@pytest.mark.db
+def test_the_gate_measures_closeness_with_an_exact_scan(shop, monkeypatch):
+    conn, repo_id, _ = shop
+    embedder = HashingEmbedder()
+    embedding_store.embed_repo(conn, repo_id, embedder)
+    built: list[dict] = []
+
+    class Watched(VectorRetriever):
+        def __init__(self, *args, **options) -> None:
+            built.append(options)
+            super().__init__(*args, **options)
+
+    monkeypatch.setattr(pipeline, "VectorRetriever", Watched)
+    context = registry.Context(conn, repo_id, lambda: embedder)
+    model = Scripted()
+
+    # no gate without embeddings to measure against
+    build_answerer(context, model, retriever="keyword", min_similarity=0.99)
+    gated = build_answerer(context, model, retriever="vector", min_similarity=0.99)
+    answer = gated.ask("Where are Kafka offsets committed?")
+
+    # the approximate index can return a chunk that is not the nearest, which
+    # is enough to turn away a question the repo does answer
+    assert built == [{"test_weight": 1.0, "exact": True}]
+    assert answer.reason == NO_MATCH and model.messages == []
 
 
 @pytest.mark.db

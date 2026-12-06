@@ -12,7 +12,7 @@ The short version:
 | Search | right function outside the top 10 for 13 of 64 curated and 25 of 90 commit questions | the right file is found, a neighbour of the right function is ranked above it |
 | Writing the answer | 0 of 13 answers pretended nothing was missing when search had missed | the model says which part it was not shown |
 | Fetching what is missing | 8 of 13 search misses recovered, 5 not (Sonnet 5.5) | the note names a class, and a class's excerpt leaves its methods out |
-| Similarity gate | 2 of 126 answerable questions turned away | it asks an approximate index for the one nearest chunk |
+| Similarity gate | 2 of 126 answerable questions turned away, until it was fixed | it asked an approximate index for the one nearest chunk |
 | Citation check | 1 bad citation in 919 | models do not cite lines they were not shown |
 | Name check | about 1 answer in 6 sent back, a few of them for no good reason | a name left out on purpose looks the same as a name made up |
 | Graph, Python | 5 to 8% of dependents missed, 9 to 16% of reported ones unconfirmed | method calls where the receiver's type is unknown |
@@ -190,10 +190,10 @@ up, and in 18 of 27 test questions the search had already found the right code a
 note was about something off to the side. A third more calls is the price of not trying
 to guess which notes matter.
 
-### The gate asks an approximate index for the nearest chunk
+### The gate asked an approximate index for the nearest chunk
 
 Before any model call, a question is turned away if the closest chunk in the index is
-further from it than 0.65. "Closest" comes from the same approximate index that search
+further from it than 0.65. "Closest" came from the same approximate index that search
 uses, asked for one neighbour, and an approximate index does not always return the
 nearest. On the index built for the fetch runs it returned a worse chunk for 8 of the
 126 curated questions, and for two of them the worse chunk is under the threshold:
@@ -210,9 +210,12 @@ to return the true nearest for both: the 0.72 above is the number saved in the e
 Sonnet run. The threshold was "the highest that turned away no answerable dev question",
 which was true of that index and is not true of this one.
 
-It is not fixed in the runs reported here. The gate needs the true nearest chunk, which
-is one exact scan over the repository's embeddings and is what the retriever's `exact`
-option already does.
+The gate now does an exact scan over the repository's embeddings, which is what it
+needed all along: one nearest chunk, the true one. On Django that is 54 ms a question
+against 19. With it, none of the 126 curated questions is turned away, the two above
+score 0.72 and 0.77, and 10 of the 40 questions about absent features are still stopped
+before a model call. The answer runs reported in [evaluation.md](evaluation.md#answers)
+were made before this fix, so each still has its one question lost to the gate.
 
 ### The name check flags things that are fine
 
@@ -310,17 +313,15 @@ numbers every time, so skipped symbols are now counted and printed.
 
 ## What I would do next, in order
 
-1. **Make the gate use the true nearest chunk.** It turns away two answerable questions
-   for a reason that has nothing to do with them. Small, and free to check.
-2. **Fetch the methods of a class the answer points at.** Four of the six questions the
+1. **Fetch the methods of a class the answer points at.** Four of the six questions the
    fetch step still misses on the test half are this. The step itself is done: it took
    Sonnet 5.5 from 51 to 58 of 64.
-3. **A larger question set, then revisit fusion.** The test half says fusion costs
+2. **A larger question set, then revisit fusion.** The test half says fusion costs
    curated questions more than it gains. The dev half does not say it clearly enough to
    act on.
-4. **Infer callback parameter types in TypeScript.** It is most of the method gap, and
+3. **Infer callback parameter types in TypeScript.** It is most of the method gap, and
    it is a well-defined piece of work: the declared type of the parameter the callback is
    passed as.
-5. **Questions about a TypeScript repository, and about a codebase the model has never
+4. **Questions about a TypeScript repository, and about a codebase the model has never
    seen.** Both are gaps in what was measured, not in what was built. The second matters
    more now: the fetch step works best when the model can name code it was not shown.

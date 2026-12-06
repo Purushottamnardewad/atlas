@@ -358,8 +358,12 @@ def build_answerer(
             threshold = MIN_SIMILARITY.get(context.embedder.name, 0.0)
     if threshold > 0:
         # test code counts in full here: the question is whether anything at
-        # all is close, not what should rank first
-        nearest = VectorRetriever(context.conn, context.repo_id, context.embedder, test_weight=1.0)
+        # all is close, not what should rank first. and it is an exact scan:
+        # the index is approximate, and when it hands back a chunk that is
+        # not the nearest, a question with its answer in the repo is refused
+        nearest = VectorRetriever(
+            context.conn, context.repo_id, context.embedder, test_weight=1.0, exact=True
+        )
 
         def closeness(question: str) -> float:
             hits = nearest.search(question, 1)

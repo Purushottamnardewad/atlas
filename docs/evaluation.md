@@ -334,10 +334,10 @@ they are the kind of thing it could have caused:
 
 - The search column went from 51 to 50. One question
   ("Where is a signed value rejected because it was signed too long ago?") was turned away
-  by the similarity gate before any model call. That is a fault in the gate that the
+  by the similarity gate before any model call. That was a fault in the gate that the
   index built for this run exposed, described in
-  [failures.md](failures.md#the-gate-asks-an-approximate-index-for-the-nearest-chunk).
-  Without it the count would most likely be 59.
+  [failures.md](failures.md#the-gate-asked-an-approximate-index-for-the-nearest-chunk)
+  and fixed after this run. Without it the count would most likely be 59.
 - The absent feature that was answered is CORS, the same question and the same answer
   Haiku gave in the table further up: the generic `OPTIONS` handler, described as not
   being CORS handling. No fetch happened for it. It was one call, with the prompt the

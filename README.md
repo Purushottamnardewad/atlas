@@ -396,8 +396,6 @@ The ones that matter most. The rest are in
   itself, the answer says so and the function is fetched. That works when the answer
   names it. When it points at a class whose methods were left out, or names nothing, the
   answer still stops there. Measured with Sonnet 5.5 and Haiku 5.5, not with Opus 5.5.
-- **The similarity gate can turn away a question it should not**: 2 of 126 on the current
-  index. See [docs/failures.md](docs/failures.md#the-gate-asks-an-approximate-index-for-the-nearest-chunk).
 - **TypeScript method calls on inferred types are missed**, so `impact` on a method that
   mostly arrives as a callback argument lists too few dependents. Plain JavaScript is not
   indexed at all.
