@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -32,6 +33,8 @@ class Settings(BaseSettings):
     cors_origins: list[str] = []
     # database connections kept for requests. each request holds one while it runs
     api_pool_size: int = 8
+    # the built web UI (`npm run build` in web/). served at / when it is there
+    web_dir: Path = Path("web/dist")
 
 
 @lru_cache

@@ -16,6 +16,7 @@ import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from atlas import __version__
@@ -262,9 +263,11 @@ def create_app(
             raise HTTPException(404, f"no symbol matches {symbol!r}")
         # a getter and its setter are one name in one place, not two candidates
         if len({(m.qualified_name, m.path) for m in matches}) > 1:
+            # the one somebody means is rarely the copy in a test
+            likely = sorted(matches, key=lambda m: is_test_path(m.path))
             body = out.AmbiguousSymbol(
                 detail=f"{symbol!r} matches more than one symbol",
-                candidates=[out.SymbolOut.of(m) for m in matches[:50]],
+                candidates=[out.SymbolOut.of(m) for m in likely[:50]],
             )
             return JSONResponse(body.model_dump(), status_code=409)
         found = graph_impact.dependents(conn, matches[0].id, depth=depth, min_confidence=confidence)
@@ -383,6 +386,10 @@ def create_app(
             # stops nginx and friends from holding events back
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    # last, so the API routes above win. without a build there is just the API
+    if (settings.web_dir / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
 
     return app
 

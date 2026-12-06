@@ -258,3 +258,16 @@ def test_cors_is_off_unless_asked_for(shop_repo, test_db_url):
 
     assert "access-control-allow-origin" not in closed.headers
     assert opened.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_serves_the_web_ui_when_it_has_been_built(shop_repo, test_db_url, tmp_path):
+    (tmp_path / "index.html").write_text("<title>Atlas</title>")
+    with client_for(test_db_url, web_dir=tmp_path / "nothing-here") as client:
+        assert client.get("/").status_code == 404
+    with client_for(test_db_url, web_dir=tmp_path) as client:
+        page = client.get("/")
+        repos = client.get("/repos")
+
+    assert "<title>Atlas</title>" in page.text
+    # the page does not get in the way of the API
+    assert repos.json()[0]["name"] == "shop"
