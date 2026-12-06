@@ -1,7 +1,10 @@
 import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { ApiError, ask, retrieverFor, type Mode, type Place, type Repo, type Sym } from "../api";
 import { idle, reduce } from "../askState";
+import { when } from "../format";
+import { forget, keep, load, type Saved } from "../history";
 import { AnswerView } from "./AnswerView";
+import { History } from "./History";
 import { Progress } from "./Progress";
 
 const EXAMPLES = [
@@ -20,11 +23,15 @@ export function AskView({ repo, onOpen }: Props) {
   const [mode, setMode] = useState<Mode>("auto");
   const [state, dispatch] = useReducer(reduce, idle);
   const running = useRef<AbortController | null>(null);
+  const [history, setHistory] = useState<Saved[]>(load);
+  const earlier = history.filter((entry) => entry.repo === repo.name);
 
-  // a different repo makes the answer on screen about the wrong code
+  // a different repo makes the answer on screen about the wrong code. show
+  // that repo's last answer instead, which is also what a reload comes back to
   useEffect(() => {
     running.current?.abort();
-    dispatch({ type: "reset" });
+    const last = load().find((entry) => entry.repo === repo.name);
+    dispatch(last ? { type: "restore", entry: last } : { type: "reset" });
   }, [repo.name]);
   useEffect(() => () => running.current?.abort(), []);
 
@@ -36,7 +43,18 @@ export function AskView({ repo, onOpen }: Props) {
     running.current = stop;
     dispatch({ type: "start", question: asked });
     try {
-      await ask(repo.name, asked, how, retrieverFor(repo), dispatch, stop.signal);
+      await ask(
+        repo.name,
+        asked,
+        how,
+        retrieverFor(repo),
+        (event) => {
+          dispatch(event);
+          // kept the moment it arrives, since it has been paid for
+          if (event.type === "answer") setHistory(keep(load(), repo.name, repo.commit, event.answer));
+        },
+        stop.signal,
+      );
     } catch (error) {
       if (stop.signal.aborted) return;
       const detail = error instanceof ApiError ? error.message : "something went wrong in the page";
@@ -53,6 +71,13 @@ export function AskView({ repo, onOpen }: Props) {
   function submit(event: FormEvent) {
     event.preventDefault();
     void send(question, mode);
+  }
+
+  function reopen(entry: Saved) {
+    running.current?.abort();
+    dispatch({ type: "restore", entry });
+    // as after asking it: the box holds the question on screen, not another one
+    setQuestion(entry.answer.question);
   }
 
   function pick(symbol: Sym) {
@@ -99,6 +124,13 @@ export function AskView({ repo, onOpen }: Props) {
         </div>
       </form>
 
+      <History
+        entries={earlier}
+        current={state.answer && !state.running ? state.question : null}
+        onShow={reopen}
+        onClear={() => setHistory(forget(load(), repo.name))}
+      />
+
       {!state.question && (
         <div className="examples">
           <span className="muted">Try</span>
@@ -111,6 +143,15 @@ export function AskView({ repo, onOpen }: Props) {
       )}
 
       {state.question && <h2 className="asked">{state.question}</h2>}
+      {state.saved && (
+        <p className="saved muted small">
+          Saved {when(state.saved.at)}. Showing it again is free.
+          {state.saved.commit &&
+            repo.commit &&
+            state.saved.commit !== repo.commit &&
+            " The repository has been indexed again since, so the cited lines may have moved."}
+        </p>
+      )}
       <Progress state={state} />
       {state.error && (
         <p className="error" role="alert">

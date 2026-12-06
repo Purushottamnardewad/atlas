@@ -553,6 +553,30 @@ button.stop::before {
   margin-right: 0.1rem;
 }
 
+/* ---------- history ---------- */
+
+.history {
+  margin-top: 1.1rem;
+}
+
+.history .pick {
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.history-question {
+  font-weight: 500;
+}
+
+/* the answer on screen is marked, as a sidebar marks the open item */
+.history .pick[aria-current="true"] {
+  background: var(--accent-soft);
+}
+
+h2.asked + .saved {
+  margin: -0.5rem 0 1.2rem;
+}
+
 /* ---------- progress ---------- */
 
 .progress {

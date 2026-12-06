@@ -2,6 +2,7 @@
 // component so the order of events can be tested without rendering anything.
 
 import type { Answer, AskEvent, Checked, Excerpt, Sym } from "./api";
+import type { Saved } from "./history";
 
 export interface Attempt {
   attempt: number;
@@ -23,6 +24,8 @@ export interface AskState {
   error?: string;
   // the person pressed stop before the answer came
   stopped?: boolean;
+  // set when the answer on screen came from history, not from asking just now
+  saved?: { at: number; commit: string | null };
 }
 
 export type AskAction =
@@ -30,6 +33,8 @@ export type AskAction =
   | { type: "start"; question: string }
   | { type: "reset" }
   | { type: "stopped" }
+  // show an answer kept from before, with no request
+  | { type: "restore"; entry: Saved }
   // the request itself failed, before or outside the stream
   | { type: "failed"; detail: string };
 
@@ -41,6 +46,10 @@ export function reduce(state: AskState, action: AskAction): AskState {
       return { question: action.question, running: true, attempts: [] };
     case "reset":
       return idle;
+    case "restore": {
+      const { answer, at, commit } = action.entry;
+      return { question: answer.question, running: false, attempts: [], answer, saved: { at, commit } };
+    }
     case "stopped":
       return state.running ? { ...state, running: false, stopped: true } : state;
     case "routed":

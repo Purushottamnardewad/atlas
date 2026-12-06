@@ -333,3 +333,50 @@ test("arrow keys move along the tabs", async () => {
   await user.keyboard("{Home}");
   expect(ask.getAttribute("aria-selected")).toBe("true");
 });
+
+test("a paid answer survives a reload, and earlier ones open without asking again", async () => {
+  const user = userEvent.setup();
+  const calls = serve((url) =>
+    url.pathname.endsWith("/ask/stream")
+      ? events(["answer", answer])
+      : undefined,
+  );
+  const first = render(<App />);
+  await user.type(await screen.findByLabelText("Question"), "Where is the session cookie set?{Enter}");
+  await screen.findByText(/sets the cookie with/);
+  first.unmount();
+
+  // as after a reload: the answer is back and nothing was asked
+  render(<App />);
+  expect(await screen.findByText(/sets the cookie with/)).toBeTruthy();
+  expect(screen.getByText(/^Saved today, .*Showing it again is free\.$/)).toBeTruthy();
+  expect(calls.filter((c) => c.url.pathname.endsWith("/ask/stream"))).toHaveLength(1);
+
+  // the list holds it, marked as the one on screen
+  await user.click(screen.getByText("Earlier questions (1)"));
+  const row = screen.getByRole("button", { name: /Where is the session cookie set\?.*\$0\.050/ });
+  expect(row.getAttribute("aria-current")).toBe("true");
+
+  // opening it from the list puts its question back in the box
+  await user.clear(screen.getByLabelText("Question"));
+  await user.click(row);
+  expect((screen.getByLabelText("Question") as HTMLTextAreaElement).value).toBe("Where is the session cookie set?");
+  expect(calls.filter((c) => c.url.pathname.endsWith("/ask/stream"))).toHaveLength(1);
+
+  await user.click(screen.getByText("Earlier questions (1)"));
+  await user.click(screen.getByRole("button", { name: "Clear history" }));
+  expect(screen.queryByText(/Earlier questions/)).toBeNull();
+});
+
+test("an answer saved before a re-index says its lines may have moved", async () => {
+  localStorage.setItem(
+    "atlas.history",
+    JSON.stringify([{ id: "1", repo: "django", commit: "0ldc0mm1t", at: Date.UTC(2026, 0, 2, 12), answer }]),
+  );
+  serve();
+  render(<App />);
+
+  expect(await screen.findByText(/sets the cookie with/)).toBeTruthy();
+  expect(screen.getByText(/indexed again since, so the cited lines may have moved/)).toBeTruthy();
+  expect(screen.getByText(/^Saved Jan 2, /)).toBeTruthy();
+});

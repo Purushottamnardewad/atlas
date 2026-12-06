@@ -80,3 +80,13 @@ test("stop does nothing once the answer is in", () => {
   const state = run({ type: "start", question: "one" }, { type: "error", detail: "down" }, { type: "stopped" });
   expect(state.stopped).toBeUndefined();
 });
+
+test("an answer from history shows with no stages and says when it was saved", () => {
+  const answer = { question: "where?" } as Answer;
+  const state = run(
+    { type: "start", question: "other" },
+    { type: "writing", attempt: 1, model: "m" },
+    { type: "restore", entry: { id: "1", repo: "django", commit: "abc", at: 5, answer } },
+  );
+  expect(state).toEqual({ question: "where?", running: false, attempts: [], answer, saved: { at: 5, commit: "abc" } });
+});

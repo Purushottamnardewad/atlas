@@ -25,6 +25,15 @@ export function answerText(answer: Answer): string {
   return parts.join("\n");
 }
 
+// when something happened: the time for today, the date and time before that
+export function when(at: number, now = Date.now()): string {
+  const then = new Date(at);
+  const time: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
+  if (then.toDateString() === new Date(now).toDateString())
+    return `today, ${then.toLocaleTimeString("en-US", time)}`;
+  return then.toLocaleString("en-US", { month: "short", day: "numeric", ...time });
+}
+
 export type Piece = { text: string; code: boolean };
 
 // split a statement into prose and the names it put in backticks

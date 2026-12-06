@@ -382,8 +382,12 @@ cd web && npm run dev       # terminal 2, http://localhost:5173
 npm test                    # in web/: the stream reader, and the page against a fake server
 ```
 
-The page keeps no history. Reloading loses the answer on screen, and asking again pays
-for it again.
+Every answer is kept in the browser's local storage, newest first, up to 100 across
+repositories. A reload comes back to the last one, and **Earlier questions** opens any of
+them again without asking. Asking the same question again replaces the kept answer. If
+the repository has been indexed again since, the answer says its cited lines may have
+moved. Nothing is stored on the server, so another browser starts empty, and a question
+still running when the page reloads is lost, though the call already made is billed.
 
 A question about something the repository does not have is turned away before any model
 is called:
@@ -468,6 +472,7 @@ web/
   src/api.ts          the API's shapes and calls, the event stream
   src/sse.ts          server-sent events over fetch
   src/askState.ts     where an answer has got to
+  src/history.ts      answers kept in the browser across reloads
   src/highlight.ts    colours for Python and TypeScript in the source panel
   src/components/     the three tabs, the answer, the source panel
 benchmarks/
