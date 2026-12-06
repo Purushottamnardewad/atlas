@@ -1,0 +1,10 @@
+{
+  "name": "atlas-ts-references",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Asks the TypeScript language service for every reference to a list of symbols.",
+  "dependencies": {
+    "typescript": "5.9.3"
+  }
+}

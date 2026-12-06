@@ -1,7 +1,7 @@
 # Atlas
 
 Atlas indexes a git repository and helps you find your way around code you didn't write.
-It is built to answer two kinds of questions:
+It reads Python and TypeScript, and is built to answer two kinds of questions:
 
 1. **Where / how is X done?** e.g. "Where is payment retry handled?"
 2. **What depends on this?** e.g. "What breaks if I change `parse_config`?"
@@ -34,7 +34,7 @@ question -> hybrid retrieval -> excerpts -> Claude -> citation check -> answer
 
 ## Status
 
-Work in progress. Python repositories first, TypeScript after.
+Python and TypeScript (including TSX) are indexed. Plain JavaScript is not.
 
 - [x] Project setup, Postgres + pgvector, migrations, CI
 - [x] Python parsing and symbol graph
@@ -44,7 +44,7 @@ Work in progress. Python repositories first, TypeScript after.
 - [x] Grounded answers with verified citations
 - [x] HTTP API
 - [x] Web UI
-- [ ] TypeScript support
+- [x] TypeScript support
 
 ## Getting started
 
@@ -96,6 +96,23 @@ Files come from `git ls-files`, so anything in `.gitignore` is skipped. Running 
 only re-parses files whose content hash changed (about a second on Django when nothing
 did). Chunks whose text comes out the same keep their embeddings, so editing one function
 in a large file means re-embedding one chunk.
+
+TypeScript needs nothing extra. `.ts`, `.tsx`, `.mts` and `.cts` files are picked up, in a
+repository of their own or next to Python:
+
+```console
+$ git clone --depth 1 --branch v4.6.14 https://github.com/honojs/hono
+$ uv run atlas index hono
+hono: indexed in 5.7s
+  files       356 seen, 356 parsed, 0 unchanged, 0 removed
+  symbols     2544
+  chunks      3259
+  imports     1503 edges
+  inherits    334 edges
+  calls       15225 edges (12728 high, 1732 medium, 765 low)
+  references  7129 edges (6868 high, 261 medium)
+  call sites  25779: 5485 linked to code in this repo, 15384 external, 3593 ambiguous, 1317 unresolved
+```
 
 Then poke at the graph. These are from [httpx](https://github.com/encode/httpx):
 
@@ -387,6 +404,42 @@ for names that builtin types also have (`join`, `items`, `get`, ...), because `x
 is almost always a string and not the one class in the repo that happens to define
 `join`.
 
+### TypeScript
+
+TypeScript goes through the same resolver. Its parser writes down what it sees in the
+terms the resolver already knows: `this.save()` as a call on the enclosing class,
+`new Client()` and `<Button />` as calls, `extends` and `implements` as inheritance, and
+`x: Client`, `x = new Client()` or `constructor(private x: Client)` as "x holds a Client".
+What is different:
+
+- **More kinds of symbol.** Interfaces, type aliases and enums are symbols next to
+  functions, classes and methods. A `const` is a function when it is given one, including
+  through `memo()` and `forwardRef()`. A callback written inline has no name anybody could
+  ask about, so it is read as part of the function it sits in.
+- **Modules are paths.** `src/store/index.ts` is `src.store`. `export { x } from`,
+  `export *` and default exports are followed, so a name imported from a barrel file ends
+  up at its definition.
+- **Imports that are not relative** (`@/lib/api`, `@acme/ui`) are looked up in the nearest
+  tsconfig's `paths` and `baseUrl`, then among the `package.json` names in the repository.
+  What none of those places is an npm package, and outside. This is redone on every index
+  run, so editing a tsconfig takes effect without touching the files that import through it.
+- **An interface method and what implements it are one thing.** A call to `router.add()`
+  on something typed as the `Router` interface is an edge to every class that implements
+  `add`, and a call on one implementation is an edge to the interface's declaration. That
+  is how the TypeScript compiler counts references, and it is the right answer to "what
+  depends on this". These edges are `medium`. Each implementing method also has an
+  `inherits` edge to the method it implements or overrides.
+- **No type checker is run.** Types come from annotations and from what is constructed, as
+  for Python. Anything the compiler would have to infer is unknown here. The results below
+  say what that costs.
+
+The tree-sitter grammar (0.23) cannot read an interface where a generic call signature
+follows a member with no semicolon, and loses the rest of the file when it meets one.
+Hono's `types.ts` is 2,000 lines of exactly that. A file that fails to parse is retried
+with a semicolon put into the space before such a line, which moves no byte and so no
+line number, and the retry is kept only if it parses better. That took Hono from 8 files
+with errors to none.
+
 ### How I checked it
 
 - **Symbols** are compared against CPython's `ast` module, which is an unrelated parser.
@@ -396,6 +449,10 @@ is almost always a string and not the one class in the repo that happens to defi
   resolves at the same call site. It agreed on 1416 of 1426 `high` edges (the other 10
   are a decorated classmethod where jedi stops at the decorator), all 475 `medium` ones,
   and 112 of the 116 `low` ones it could resolve.
+
+- **TypeScript symbols** were checked one way round only: for all 1,275 non-test symbols
+  in Hono, the TypeScript compiler finds a declaration of that name inside the line range
+  Atlas gives. Whether the compiler has declarations Atlas lacks was not checked.
 
 That was a check of the edges Atlas has. Whether it has all the edges it should is
 measured separately, under [Dependency graph](#dependency-graph) below.
@@ -556,6 +613,67 @@ uv run atlas eval impact benchmarks/httpx
 uv run atlas eval impact benchmarks/django-5.1
 ```
 
+#### TypeScript
+
+The same measurement on [Hono](https://github.com/honojs/hono) 4.6.14, with the TypeScript
+language service in place of jedi. That is the compiler itself, the engine behind an
+editor's "find all references", and it has full type information. All 1,275 functions,
+methods, classes, interfaces, type aliases and enums outside test files are targets,
+with 4,894 dependents between them.
+
+| Edges counted | precision | recall |
+|---|---|---|
+| `high` | 1.00 [0.99, 1.00] | 0.78 [0.73, 0.83] |
+| `high` + `medium` | 1.00 [0.99, 1.00] | 0.84 [0.80, 0.88] |
+| all | 0.99 [0.98, 0.99] | 0.86 [0.82, 0.90] |
+
+| Kind | symbols | precision | recall |
+|---|---|---|---|
+| functions | 449 | 1.00 | 0.99 |
+| classes | 39 | 1.00 | 0.99 |
+| interfaces | 180 | 0.98 | 0.99 |
+| type aliases | 307 | 1.00 | 0.99 |
+| enums | 3 | 1.00 | 1.00 |
+| methods | 297 | 0.91 | 0.43 |
+
+What this says:
+
+- **What it reports is right.** Precision is 0.99 against the compiler's own reference
+  finder, so a dependent it does not list is very likely wrong, which could not be said of
+  jedi. The wrong ones are mostly `low` edges, a method name matched with no receiver
+  type. One caveat: the language service ran without Hono's npm dependencies installed,
+  so a value typed by an outside package is as unknown to it as it is to Atlas.
+- **Everything with a name you import is found.** Functions, classes, interfaces, types
+  and enums are at 0.99 recall. Imports, re-exports through barrel files, type
+  annotations and JSX are all a matter of following names, and that works.
+- **Methods are found less than half the time, and this is the real limit.** Of 1,124
+  method dependents, 637 are missed. Half of those are on three classes: `Context`,
+  `HonoRequest` and `ClientResponse`. The code looks like this:
+
+  ```ts
+  app.get('/users/:id', (c) => c.json({ id: c.req.param('id') }))
+  ```
+
+  Nothing says what `c` is. The compiler works it out from the type of `app.get`'s second
+  parameter, through several type aliases. Atlas reads annotations and does not infer, so
+  `c.json` has no receiver type, and `json` is too common a name to guess from. Where a
+  method is called on `this`, on a typed parameter or on something just constructed, it
+  is found. For comparison, method recall on the two Python repositories is 0.88 and 0.90.
+- **Two decisions moved the numbers.** Linking an interface method with its
+  implementations finds callers that only ever name the interface. And a call like
+  `app.get(...)`, where `get` is a property typed as an interface with call signatures,
+  was first counted as a call to that interface. The compiler says it is a use of the
+  property, so those edges were dropped. Together the two took overall precision from
+  0.96 to 0.99 and method recall from 0.34 to 0.43. I did not measure them apart.
+
+Closing the method gap means inferring a callback parameter's type from the function it
+is passed to. That is the first piece of a type checker, and it is not built.
+
+```bash
+(cd benchmarks/tools/ts-references && npm ci)   # once, for rebuilding the gold file
+uv run atlas eval impact benchmarks/hono
+```
+
 ### Answers
 
 Three sets of questions go through `atlas ask` end to end with Claude Opus 5.5: the 126
@@ -710,6 +828,16 @@ retriever beats another.
   Settings like the fusion constant were left at their usual values because the dev half
   could not tell the alternatives apart.
 - One codebase. Django is large and well documented; numbers will differ elsewhere.
+- **TypeScript has graph numbers only.** There is no question benchmark for a TypeScript
+  repository, so retrieval and answer quality on TypeScript are not measured. One question
+  about Hono was asked by hand and came back with eight citations that all checked out,
+  which shows the path works and nothing more.
+- **TypeScript method calls on inferred types are missed** (see above), so `impact` on a
+  method of a class that mostly arrives as a callback argument will list too few
+  dependents. Its precision is not affected.
+- Things in TypeScript that are not modelled: plain JavaScript files, methods on object
+  literals (`export const api = { get() {} }`), namespaces (read as if the wrapper were
+  not there), declaration merging, and `tsconfig` `extends` that points into a package.
 - Commit subjects name the thing they fix more often than a newcomer would (37% of the
   words in the gold names appear in the question, against 28% for curated, counting
   inflected forms like "settings" for `setting`).
@@ -747,6 +875,8 @@ src/atlas/
   parsing/
     model.py          what a parser returns for one file
     python.py         tree-sitter extractor for Python
+    typescript.py     and for TypeScript and TSX
+    names.py          builtins and globals of both languages
   graph/
     resolver.py       references -> edges, across the whole repo
     impact.py         what depends on a symbol
@@ -755,6 +885,7 @@ src/atlas/
     discover.py       file listing, content hashes, module names
     chunker.py        symbols -> chunks and their keyword terms
     indexer.py        parse changed files, store, rebuild edges
+    tsproject.py      tsconfig paths and workspace packages -> which file an import means
   embedding/
     local.py          sentence-transformers models
     remote.py         OpenAI-compatible servers
@@ -781,7 +912,7 @@ src/atlas/
     metrics.py        hit@k, mrr, bootstrap intervals
     runner.py         run a retriever, score it, save the run
     mine.py           questions from fix commits
-    impact.py         dependents according to jedi, and scoring against them
+    impact.py         dependents according to jedi or the TypeScript compiler, and scoring
     answers.py        asking the benchmark's questions for real and scoring the answers
     judge.py          a second model reads each statement against its cited lines
   db/
@@ -795,6 +926,8 @@ web/
 benchmarks/
   django-5.1/         questions, gold answers, saved runs, impact gold
   httpx/              impact gold
+  hono/               impact gold for TypeScript
+  tools/ts-references the script that asks the TypeScript language service
 tests/
 ```
 

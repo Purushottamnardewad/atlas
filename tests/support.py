@@ -76,7 +76,11 @@ def build_graph(files: dict[str, str], options: Options | None = None) -> Graph:
         next_id += len(parsed.symbols)
         for symbol_id, s in zip(ids, parsed.symbols, strict=True):
             parent = ids[s.parent] if s.parent is not None else None
-            symbols.append(SymbolRow(symbol_id, file_id, parent, s.kind, s.name, s.qualified_name))
+            symbols.append(
+                SymbolRow(
+                    symbol_id, file_id, parent, s.kind, s.name, s.qualified_name, s.start_line
+                )
+            )
         for i in parsed.imports:
             imports.append(ImportRow(ids[i.scope], i.module, i.name, i.alias, i.is_star, i.line))
         for r in parsed.refs:

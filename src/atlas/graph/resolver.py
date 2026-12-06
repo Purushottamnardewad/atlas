@@ -95,6 +95,7 @@ class SymbolRow:
     kind: str
     name: str
     qualified_name: str
+    start_line: int = 0
 
 
 @dataclass(slots=True)
@@ -243,6 +244,7 @@ class Resolver:
         for cls_id, bases in self.bases.items():
             for base in bases:
                 self.subtypes[base.id].append(self.by_id[cls_id])
+        self._link_overrides()
         for ref in self.refs:
             if ref.kind in ("call", "decorator"):
                 self._resolve_call(ref)
@@ -275,6 +277,24 @@ class Resolver:
                 self._outcomes["imports.external"] += 1
             else:
                 self._outcomes["imports.unresolved"] += 1
+
+    def _link_overrides(self) -> None:
+        """A method that implements or overrides one further up depends on it.
+
+        Change what the interface promises and every implementation has to
+        follow. TypeScript only, where the relation is declared.
+        """
+        for (parent_id, name), method in self.children.items():
+            owner = self.by_id.get(parent_id)
+            if method.kind != "method" or owner is None or not self._is_typescript(method):
+                continue
+            if owner.kind not in _CLASSLIKE:
+                continue
+            for ancestor in self._mro(owner)[1:]:
+                declared = self.children.get((ancestor.id, name))
+                if declared is not None:
+                    self._add("inherits", method.id, declared.id, method.start_line, "high")
+                    self._outcomes["inherits.overrides"] += 1
 
     def _resolve_base(self, ref: RefRow) -> None:
         cls = self.by_id[ref.scope_id]

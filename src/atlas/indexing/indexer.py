@@ -346,7 +346,7 @@ def _rebuild_edges(
         symbols=[
             SymbolRow(*r)
             for r in rows(
-                "select id, file_id, parent_id, kind, name, qualified_name"
+                "select id, file_id, parent_id, kind, name, qualified_name, start_line"
                 " from symbols where repo_id = %s order by id"
             )
         ],

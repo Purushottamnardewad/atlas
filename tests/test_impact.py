@@ -191,7 +191,8 @@ def test_an_interface_stands_for_its_methods_too(db, tmp_path):
 
     # read() only says Store, and a change to Memory.get reaches it all the same
     assert direct("Memory.get") == {"src.app.read"}
-    assert direct("Store") == {"src.app.read", "src.store.Memory"}
+    # the class that implements it, and the method that implements its method
+    assert direct("Store") == {"src.app.read", "src.store.Memory", "src.store.Memory.get"}
     # nobody writes `constructor`: whoever builds a Memory depends on it
     assert direct("Memory.constructor") == {"src.app.build"}
 
@@ -379,3 +380,74 @@ def test_impact_gold_and_score_commands(shop, cli_db, tmp_path):
     # on this small typed example the two agree completely once guesses are left out
     assert lines[3].startswith("high + medium    1.00 [1.00, 1.00]   1.00 [1.00, 1.00]")
     assert any(line.startswith("functions      4  precision 1.00  recall 1.00") for line in lines)
+
+
+needs_typescript_tool = pytest.mark.skipif(
+    not (impact_eval.TS_TOOL / "node_modules").is_dir(),
+    reason="run `npm ci` in benchmarks/tools/ts-references to try this",
+)
+
+
+@needs_typescript_tool
+def test_gold_built_with_the_typescript_compiler(db, tmp_path):
+    root = write_repo(
+        tmp_path / "ts",
+        {
+            "src/store.ts": """
+                export interface Store {
+                  get(key: string): string
+                }
+                export class Memory implements Store {
+                  get(key: string) {
+                    return key
+                  }
+                }
+                export function open(): Store {
+                  return new Memory()
+                }
+            """,
+            "src/app.ts": """
+                import { open, type Store } from "./store"
+
+                export function read(store: Store) {
+                  return store.get("a")
+                }
+                export const main = () => read(open())
+            """,
+            "src/app.test.ts": """
+                import { main } from "./app"
+                test("runs", () => { main() })
+            """,
+        },
+    )
+    index_repo(db, root)
+    repo_id = queries.get_repo(db, "ts").id
+
+    gold, skipped = impact_eval.build_gold(db, repo_id)
+    found = {g["symbol"]: g["dependents"] for g in gold}
+
+    assert skipped == []
+    # nothing in the test file is asked about, and it still shows up as a dependent
+    assert found == {
+        "src.store.Store": ["src.app", "src.app.read", "src.store.Memory", "src.store.open"],
+        # to the compiler a declaration and what implements it are one symbol, so
+        # each is listed under the other, along with the call through the interface
+        "src.store.Store.get": ["src.app.read", "src.store.Memory.get"],
+        "src.store.Memory.get": ["src.app.read", "src.store.Store.get"],
+        "src.store.Memory": ["src.store.open"],
+        "src.store.open": ["src.app", "src.app.main"],
+        "src.app.read": ["src.app.main"],
+        "src.app.main": ["src.app_test"],
+    }
+
+    targets = [impact_eval.Target(**g) for g in gold]
+    scores = {
+        target.symbol: (t.predicted, t.expected, t.both)
+        for target, t in zip(
+            targets, impact_eval.tally(db, repo_id, targets, "medium"), strict=True
+        )
+    }
+    # Atlas has every one of those except the interface "depending" on its own
+    # implementation, which it does not claim
+    assert scores.pop("src.store.Memory.get") == (1, 2, 1)
+    assert all(predicted == expected == both for predicted, expected, both in scores.values())

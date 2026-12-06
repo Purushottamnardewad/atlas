@@ -641,7 +641,10 @@ def eval_impact_gold(
     seed: int = typer.Option(0, help="Seed for the sample."),
     repo: str = _REPO,
 ) -> None:
-    """Rebuild the impact gold file by asking jedi for references. Slow on big repos."""
+    """Rebuild the impact gold file by asking a reference finder. Slow on big repos.
+
+    jedi for a Python repo, the TypeScript language service for a TypeScript one.
+    """
     with _connect() as conn:
         try:
             loaded = bench.load_benchmark(directory)
@@ -649,26 +652,29 @@ def eval_impact_gold(
             meta, _ = impact_eval.load_impact(directory)
         except (bench.BenchmarkError, KeyError, FileNotFoundError) as exc:
             raise _fail(f"{directory}: {exc}") from exc
-        gold, skipped = impact_eval.build_gold(
-            conn,
-            repo_id,
-            sample=sample,
-            seed=seed,
-            progress=lambda done, total: typer.echo(f"  {done}/{total}", err=True),
-        )
+        try:
+            gold, skipped = impact_eval.build_gold(
+                conn,
+                repo_id,
+                sample=sample,
+                seed=seed,
+                progress=lambda done, total: typer.echo(f"  {done}/{total}", err=True),
+            )
+        except impact_eval.GoldToolMissing as exc:
+            raise _fail(str(exc)) from exc
     target = directory / meta["impact"]["file"]
     mine.write_jsonl(target, gold)
     references = sum(len(g["dependents"]) for g in gold)
     typer.echo(f"wrote {len(gold)} symbols with {references} dependents to {target}")
     if skipped:
-        typer.secho(f"{len(skipped)} symbols skipped because jedi failed on them:", err=True)
+        typer.secho(f"{len(skipped)} symbols skipped because the tool failed on them:", err=True)
         for name in skipped[:20]:
             typer.echo(f"  {name}", err=True)
 
 
 @eval_app.command("impact")
 def eval_impact(directory: Path = _BENCHMARK, repo: str = _REPO) -> None:
-    """Compare Atlas' direct dependents with the ones jedi finds."""
+    """Compare Atlas' direct dependents with the ones the reference finder gave."""
     with _connect() as conn:
         try:
             loaded = bench.load_benchmark(directory)
@@ -688,8 +694,13 @@ def eval_impact(directory: Path = _BENCHMARK, repo: str = _REPO) -> None:
             ("function", "functions"),
             ("method", "methods"),
             ("class", "classes"),
+            ("interface", "interfaces"),
+            ("type", "types"),
+            ("enum", "enums"),
         ):
             rows = [t for t in tallies if t.kind == kind]
+            if not rows:
+                continue
             precision, recall = impact_eval.precision_recall(rows)
             typer.echo(
                 f"{plural:<10} {len(rows):>5}  precision {precision.mean:.2f}"

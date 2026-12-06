@@ -156,6 +156,10 @@ def test_a_call_through_an_interface_reaches_what_implements_it():
         ("src.router.TrieRouter.add", "medium"),
         ("src.router.Router.add", "medium"),
     }
+    # the implementations themselves depend on the declaration. the class that
+    # merely has a method of that name does not
+    assert graph.targets("inherits", "src.router.TrieRouter.add") == {"src.router.Router.add"}
+    assert graph.targets("inherits", "src.router.Unrelated.add") == set()
 
 
 def test_calling_a_property_is_not_a_call_to_its_type():

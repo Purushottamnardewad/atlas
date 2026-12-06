@@ -1,19 +1,23 @@
 """Measuring the dependency graph against an independent tool.
 
-For a set of symbols, jedi is asked for every reference to each one across
-the repo. The symbols those references sit in are that symbol's dependents
-according to jedi. Atlas' direct dependents are then compared with them.
+For a set of symbols, a reference finder is asked for every reference to each
+one across the repo: jedi for Python, the TypeScript language service for
+TypeScript. The symbols those references sit in are that symbol's dependents
+according to the tool. Atlas' direct dependents are then compared with them.
 
 jedi is a static analyser too and misses things of its own, mostly where code
 is untyped and dynamic. So a dependent Atlas reports and jedi doesn't is not
-always wrong, and the precision here is a lower bound. Recall is the number
-this was built for: what share of the references jedi can see does Atlas have
-an edge for.
+always wrong, and the precision there is a lower bound. The TypeScript service
+is the compiler, with types, so against it both numbers mean what they say.
+Recall is the one this was built for: what share of the references the tool
+can see does Atlas have an edge for.
 """
 
 import json
 import random
 import re
+import shutil
+import subprocess
 import tomllib
 from collections import defaultdict
 from dataclasses import dataclass
@@ -62,8 +66,28 @@ def candidates(conn: psycopg.Connection, repo_id: int) -> list[tuple]:
     return [
         row
         for row in rows
-        if not is_test_path(row[4]) and not (row[2].startswith("__") and row[2].endswith("__"))
+        if not is_test_path(row[4])
+        and not (row[2].startswith("__") and row[2].endswith("__"))
+        # the TypeScript spellings of the same thing, and a default export that
+        # has no name to look for
+        and row[2] not in ("constructor", "default")
     ]
+
+
+# where the script that talks to the TypeScript language service lives
+TS_TOOL = Path(__file__).resolve().parents[3] / "benchmarks" / "tools" / "ts-references"
+
+
+class GoldToolMissing(Exception):
+    pass
+
+
+def main_language(conn: psycopg.Connection, repo_id: int) -> str:
+    row = conn.execute(
+        "select language from files where repo_id = %s group by 1 order by count(*) desc limit 1",
+        (repo_id,),
+    ).fetchone()
+    return row[0] if row else "python"
 
 
 def build_gold(
@@ -73,7 +97,10 @@ def build_gold(
     seed: int = 0,
     progress=None,
 ) -> tuple[list[dict], list[str]]:
-    """Ask jedi for the references to each target and map them to symbols."""
+    """Ask the reference finder for each target's references and map them to symbols."""
+    if main_language(conn, repo_id) == "typescript":
+        return _build_typescript_gold(conn, repo_id, sample, seed, progress)
+
     import jedi
     import jedi.inference.references as jedi_references
     import parso.cache
@@ -251,3 +278,85 @@ def precision_recall(
         Estimate(precision, precisions[low], precisions[high]),
         Estimate(recall, recalls[low], recalls[high]),
     )
+
+
+def _build_typescript_gold(
+    conn: psycopg.Connection,
+    repo_id: int,
+    sample: int | None,
+    seed: int,
+    progress=None,
+) -> tuple[list[dict], list[str]]:
+    """The same as the jedi path, with the TypeScript language service doing the finding."""
+    if shutil.which("node") is None or not (TS_TOOL / "node_modules").is_dir():
+        raise GoldToolMissing(f"this needs node, and `npm ci` run once in {TS_TOOL}")
+
+    root = Path(conn.execute("select root_path from repos where id = %s", (repo_id,)).fetchone()[0])
+    spans: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
+    for name, path, start, end in conn.execute(
+        """
+        select s.qualified_name, f.path, s.start_line, s.end_line
+        from symbols s join files f on f.id = s.file_id
+        where s.repo_id = %s and f.language = 'typescript'
+        """,
+        (repo_id,),
+    ):
+        spans[path].append((start, end, name))
+
+    def enclosing(path: str, line: int) -> str | None:
+        around = [s for s in spans.get(path, ()) if s[0] <= line <= s[1]]
+        return min(around, key=lambda s: s[1] - s[0])[2] if around else None
+
+    # an overloaded function is one symbol per signature here and one thing to
+    # the compiler. ask once
+    targets, seen = [], set()
+    for row in candidates(conn, repo_id):
+        if (row[3], row[4]) not in seen and row[4] in spans:
+            seen.add((row[3], row[4]))
+            targets.append(row)
+    if sample is not None and sample < len(targets):
+        targets = sorted(random.Random(seed).sample(targets, sample), key=lambda t: (t[4], t[5]))
+
+    request = {
+        "root": str(root),
+        "files": sorted(spans),
+        "targets": [
+            {"id": i, "path": path, "name": name, "start": start, "end": end}
+            for i, (_, _, name, _, path, start, end) in enumerate(targets)
+        ],
+    }
+    process = subprocess.Popen(
+        ["node", str(TS_TOOL / "references.mjs")],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    process.stdin.write(json.dumps(request))
+    process.stdin.close()
+
+    gold, skipped = [], []
+    for done, line in enumerate(process.stdout, start=1):
+        answer = json.loads(line)
+        _, kind, _, qualified_name, path, start, _ = targets[answer["id"]]
+        if answer["references"] is None:
+            skipped.append(qualified_name)
+            continue
+        found = set()
+        for ref_path, ref_line in answer["references"]:
+            holder = enclosing(ref_path, ref_line)
+            if holder and holder != qualified_name:
+                found.add(holder)
+        gold.append(
+            {
+                "symbol": qualified_name,
+                "path": path,
+                "line": start,
+                "kind": kind,
+                "dependents": sorted(found),
+            }
+        )
+        if progress and done % 50 == 0:
+            progress(done, len(targets))
+    if process.wait() != 0:
+        raise GoldToolMissing("the TypeScript reference script failed, see its output above")
+    return gold, skipped

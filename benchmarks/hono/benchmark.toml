@@ -1,0 +1,10 @@
+name = "hono"
+repo = "https://github.com/honojs/hono"
+# the v4.6.14 tag. gold answers are only valid at this commit
+commit = "4eb101dd03e66e20dfda86e6e5ebce8045d61d05"
+
+# what depends on each symbol, according to the TypeScript language service.
+# rebuilt with `atlas eval impact-gold`
+[impact]
+file = "impact.jsonl"
+tool = "typescript 5"
