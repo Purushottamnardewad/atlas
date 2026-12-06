@@ -1,4 +1,4 @@
-.PHONY: install up down migrate serve test lint fmt bench
+.PHONY: install up down migrate serve web test lint fmt bench
 
 install:
 	uv sync
@@ -14,6 +14,10 @@ migrate:
 
 serve:
 	uv run atlas serve
+
+# builds the UI into web/dist, where `atlas serve` picks it up
+web:
+	cd web && npm ci && npm run build
 
 test:
 	uv run pytest

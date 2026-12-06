@@ -1,0 +1,96 @@
+import { useEffect, useRef, useState } from "react";
+import { ApiError, source, type Place, type Source } from "../api";
+import { where } from "../format";
+
+// lines shown around the ones that were asked for, and how many more a click adds
+const AROUND = 8;
+const MORE = 40;
+// the server hands back at most this many lines of a file at once
+const LIMIT = 400;
+
+interface Props {
+  repo: string;
+  place: Place;
+  onClose: () => void;
+}
+
+export function SourcePanel({ repo, place, onClose }: Props) {
+  const [above, setAbove] = useState(AROUND);
+  const [below, setBelow] = useState(AROUND);
+  const [loaded, setLoaded] = useState<Source | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const first = useRef<HTMLTableRowElement>(null);
+  // scroll to the cited lines when a new place opens, not when more lines load
+  const scrolled = useRef<Place | null>(null);
+
+  useEffect(() => {
+    setAbove(AROUND);
+    setBelow(AROUND);
+    setLoaded(null);
+  }, [repo, place]);
+
+  useEffect(() => {
+    const stop = new AbortController();
+    setError(null);
+    source(repo, place.path, Math.max(1, place.start - above), place.end + below, stop.signal)
+      .then(setLoaded)
+      .catch((e) => {
+        if (e instanceof ApiError) setError(e.message);
+      });
+    return () => stop.abort();
+  }, [repo, place, above, below]);
+
+  useEffect(() => {
+    if (loaded && scrolled.current !== place) {
+      scrolled.current = place;
+      first.current?.scrollIntoView?.({ block: "center" });
+    }
+  }, [loaded, place]);
+
+  return (
+    <aside className="source" aria-label="Source">
+      <header>
+        <code title={place.path}>{where(place)}</code>
+        <button type="button" className="quiet" onClick={onClose} aria-label="Close source">
+          Close
+        </button>
+      </header>
+      {error && <p className="error">{error}</p>}
+      {loaded && (
+        <div className="source-body">
+          {loaded.start_line > 1 && canGrow(loaded) && (
+            <button type="button" className="more" onClick={() => setAbove(above + MORE)}>
+              Show earlier lines
+            </button>
+          )}
+          <table>
+            <tbody>
+              {loaded.lines.map((line) => {
+                const cited = line.number >= place.start && line.number <= place.end;
+                return (
+                  <tr
+                    key={line.number}
+                    className={cited ? "cited" : undefined}
+                    ref={line.number === place.start ? first : undefined}
+                  >
+                    <td className="number">{line.number}</td>
+                    <td className="text">{line.text}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {loaded.end_line < loaded.line_count && canGrow(loaded) && (
+            <button type="button" className="more" onClick={() => setBelow(below + MORE)}>
+              Show later lines
+            </button>
+          )}
+        </div>
+      )}
+      {!loaded && !error && <p className="muted pad">Loading…</p>}
+      <footer className="muted">As indexed. This is the text the citations were checked against.</footer>
+    </aside>
+  );
+}
+
+const canGrow = (loaded: Source) => loaded.lines.length + MORE <= LIMIT;

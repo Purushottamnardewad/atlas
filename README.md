@@ -43,12 +43,12 @@ Work in progress. Python repositories first, TypeScript after.
 - [x] Impact analysis
 - [x] Grounded answers with verified citations
 - [x] HTTP API
-- [ ] Web UI
+- [x] Web UI
 - [ ] TypeScript support
 
 ## Getting started
 
-You need Python 3.12, [uv](https://docs.astral.sh/uv/), Docker and git.
+You need Python 3.12, [uv](https://docs.astral.sh/uv/), Docker and git. The web UI also needs Node 22.
 
 ```bash
 make install    # create the venv and install dependencies
@@ -316,7 +316,45 @@ Some choices worth knowing about:
 - Search and impact need no API key. `ask` returns 503 and says so if there is none.
 - There is no login and no rate limit, and every `ask` costs a few cents. The server
   binds to 127.0.0.1 by default. Leave it there.
-- Browsers on another origin are refused unless `ATLAS_CORS_ORIGINS` lists them.
+- Browsers on another origin are refused unless `ATLAS_CORS_ORIGINS` lists them. The web
+  UI below does not need this: it is served from the same origin.
+
+## Web UI
+
+A small React app over the API, in `web/`. Build it once and `atlas serve` serves it:
+
+```bash
+cd web && npm ci && npm run build && cd ..
+uv run atlas serve          # the UI is at http://127.0.0.1:8000
+```
+
+Three tabs:
+
+- **Ask** sends a question to `/ask/stream` and shows each stage as it arrives: how the
+  question was read, how much code was found, the model writing, and how the check went,
+  including a failed first draft. Then the statements that passed, each with its
+  citations. A statement the checker was unsure about is marked, with the names that are
+  not in its cited lines underlined.
+- **Search** is the retrieval step on its own: ranked symbols, no model, free.
+- **Dependents** reads the graph for one symbol, with names completed as you type. A name
+  that fits several symbols lists them to pick from.
+
+Every `file:line` anywhere in the page opens those lines in a panel on the right, read
+from the index through `/source`, so what you see is the text the citation was checked
+against. Clicking through the citations is the point of the page: the answer is only as
+good as the lines under it, and they are one click away.
+
+To work on the UI, run the two servers side by side. The Vite dev server passes API
+calls on to `atlas serve`, so there is no CORS to set up:
+
+```bash
+uv run atlas serve          # terminal 1
+cd web && npm run dev       # terminal 2, http://localhost:5173
+npm test                    # in web/: the stream reader, and the page against a fake server
+```
+
+The page keeps no history. Reloading loses the answer on screen, and asking again pays
+for it again.
 
 ## How the call graph is built
 
@@ -749,6 +787,11 @@ src/atlas/
   db/
     migrate.py        small SQL migration runner
     migrations/       numbered .sql files
+web/
+  src/api.ts          the API's shapes and calls, the event stream
+  src/sse.ts          server-sent events over fetch
+  src/askState.ts     where an answer has got to
+  src/components/     the three tabs, the answer, the source panel
 benchmarks/
   django-5.1/         questions, gold answers, saved runs, impact gold
   httpx/              impact gold

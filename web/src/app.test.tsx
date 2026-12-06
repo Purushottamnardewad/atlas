@@ -1,0 +1,215 @@
+// The page end to end, against a pretend server.
+
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Answer, Repo } from "./api";
+import { App } from "./App";
+
+const repo: Repo = { name: "django", commit: "abcdef1234", files: 2846, symbols: 40000, embedded_with: ["m"] };
+
+const answer: Answer = {
+  question: "Where is the session cookie set?",
+  mode: "search",
+  status: "answered",
+  reason: null,
+  detail: "How the cookie is signed.",
+  statements: [
+    {
+      text: "`process_response` sets the cookie with `set_cookie`.",
+      citations: [
+        { path: "django/contrib/sessions/middleware.py", start_line: 60, end_line: 71, status: "ok", symbols: [] },
+      ],
+      unsupported: [],
+    },
+    {
+      text: "The name comes from `SESSION_COOKIE_NAME`.",
+      citations: [
+        { path: "django/contrib/sessions/middleware.py", start_line: 18, end_line: 18, status: "ok", symbols: [] },
+      ],
+      unsupported: ["SESSION_COOKIE_NAME"],
+    },
+  ],
+  dropped: 1,
+  repaired: true,
+  excerpts: [],
+  similarity: 0.82,
+  target: null,
+  dependents: [],
+  candidates: [],
+  usage: { model: "claude-opus-5-5", calls: 2, input_tokens: 9000, output_tokens: 700, cost_usd: 0.05 },
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+const events = (...list: [string, unknown][]) =>
+  new Response(list.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join(""), {
+    headers: { "Content-Type": "text/event-stream" },
+  });
+
+type Route = (url: URL, init?: RequestInit) => Response | undefined;
+
+// each test says what the server answers; anything else is a mistake in the page
+function serve(...routes: Route[]) {
+  const calls: { url: URL; init?: RequestInit }[] = [];
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const url = new URL(input, "http://atlas.test");
+    calls.push({ url, init });
+    if (url.pathname === "/repos") return json([repo]);
+    for (const route of routes) {
+      const response = route(url, init);
+      if (response) return response;
+    }
+    throw new Error(`the page asked for ${url.pathname}, which this test did not expect`);
+  });
+  return calls;
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+test("asks, shows the stages, and opens the cited lines", async () => {
+  const user = userEvent.setup();
+  const calls = serve(
+    (url) =>
+      url.pathname === "/repos/django/ask/stream"
+        ? events(
+            ["routed", { mode: "search", target: null }],
+            ["retrieved", { excerpts: [{}, {}], similarity: 0.82, dependents: 0 }],
+            ["writing", { attempt: 1, model: "claude-opus-5-5" }],
+            ["checked", { attempt: 1, statements: 3, citations: 3, failed_citations: 1, flagged_statements: 0, passed: false }],
+            ["writing", { attempt: 2, model: "claude-opus-5-5" }],
+            ["checked", { attempt: 2, statements: 2, citations: 2, failed_citations: 0, flagged_statements: 1, passed: false }],
+            ["answer", answer],
+          )
+        : undefined,
+    (url) =>
+      url.pathname === "/repos/django/source"
+        ? json({
+            path: "django/contrib/sessions/middleware.py",
+            start_line: 59,
+            end_line: 61,
+            line_count: 80,
+            lines: [
+              { number: 59, text: "else:" },
+              { number: 60, text: "    response.set_cookie(" },
+              { number: 61, text: "        settings.SESSION_COOKIE_NAME," },
+            ],
+          })
+        : undefined,
+  );
+  render(<App />);
+
+  await user.type(await screen.findByLabelText("Question"), "Where is the session cookie set?");
+  await user.click(screen.getByRole("button", { name: "Ask" }));
+
+  const progress = await screen.findByLabelText("Progress");
+  await screen.findByText(/sets the cookie with/);
+  expect(within(progress).getByText(/Found 2 pieces of code/)).toBeTruthy();
+  expect(within(progress).getByText(/1 citation did not hold/)).toBeTruthy();
+  expect(within(progress).getByText(/is writing again/)).toBeTruthy();
+
+  // the statement the checker was unsure about says so
+  expect(screen.getByText(/Check this one: `SESSION_COOKIE_NAME`/)).toBeTruthy();
+  expect(screen.getByText(/1 statement left out/)).toBeTruthy();
+  expect(screen.getByText(/claude-opus-5-5 · 2 calls · 9,000 tokens in, 700 out · \$0.050/)).toBeTruthy();
+
+  const sent = calls.find((c) => c.url.pathname.endsWith("/ask/stream"));
+  expect(sent?.url.searchParams.get("retriever")).toBe("hybrid");
+  expect(JSON.parse(String(sent?.init?.body))).toEqual({
+    question: "Where is the session cookie set?",
+    mode: "auto",
+  });
+
+  await user.click(screen.getByRole("button", { name: "django/contrib/sessions/middleware.py:60-71" }));
+  const panel = await screen.findByLabelText("Source");
+  expect(await within(panel).findByText("response.set_cookie(", { exact: false })).toBeTruthy();
+  const asked = calls.find((c) => c.url.pathname.endsWith("/source"));
+  expect(asked?.url.searchParams.get("start")).toBe("52");
+  expect(asked?.url.searchParams.get("end")).toBe("79");
+});
+
+test("says why when there is no answer", async () => {
+  const user = userEvent.setup();
+  serve((url) =>
+    url.pathname.endsWith("/ask/stream")
+      ? events(
+          ["routed", { mode: "search", target: null }],
+          ["retrieved", { excerpts: [], similarity: 0.41, dependents: 0 }],
+          [
+            "answer",
+            {
+              ...answer,
+              status: "abstained",
+              reason: "no_match",
+              detail: "",
+              statements: [],
+              dropped: 0,
+              repaired: false,
+              usage: { model: null, calls: 0, input_tokens: 0, output_tokens: 0, cost_usd: null },
+            },
+          ],
+        )
+      : undefined,
+  );
+  render(<App />);
+
+  await user.type(await screen.findByLabelText("Question"), "How do I use Kafka?{Enter}");
+  expect(await screen.findByText("No answer")).toBeTruthy();
+  expect(screen.getByText(/so no model was asked/)).toBeTruthy();
+  expect(screen.getByText("No model call was made.")).toBeTruthy();
+});
+
+test("shows the server's reason when a question cannot be started", async () => {
+  const user = userEvent.setup();
+  serve((url) =>
+    url.pathname.endsWith("/ask/stream") ? json({ detail: "no Claude API key." }, 503) : undefined,
+  );
+  render(<App />);
+
+  await user.type(await screen.findByLabelText("Question"), "anything{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toBe("no Claude API key.");
+});
+
+test("an ambiguous symbol offers the ones it could be", async () => {
+  const user = userEvent.setup();
+  const target = { kind: "method", qualified_name: "ListView.get_queryset", path: "a.py", start_line: 1, end_line: 9 };
+  serve((url) => {
+    if (!url.pathname.endsWith("/impact")) return undefined;
+    if (url.searchParams.get("symbol") === "get_queryset")
+      return json({ detail: "more than one", candidates: [target, { ...target, qualified_name: "Other.get_queryset" }] }, 409);
+    return json({
+      target,
+      depth: 2,
+      min_confidence: "medium",
+      dependents: [
+        {
+          symbol: { ...target, qualified_name: "ArchiveView.get" },
+          distance: 1,
+          confidence: "high",
+          relation: "calls",
+          path: "b.py",
+          line: 40,
+          via: "ListView.get_queryset",
+          in_tests: false,
+        },
+      ],
+      direct: 1,
+      files: 1,
+      in_tests: 0,
+    });
+  });
+  render(<App />);
+
+  await user.click(await screen.findByRole("tab", { name: "Dependents" }));
+  await user.type(screen.getByLabelText("Symbol"), "get_queryset{Enter}");
+  await user.click(await screen.findByRole("button", { name: /ListView\.get_queryset/ }));
+
+  expect(await screen.findByText("ArchiveView.get")).toBeTruthy();
+  expect(screen.getByText(/1 dependent in 1 file/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "b.py:40" })).toBeTruthy();
+});
