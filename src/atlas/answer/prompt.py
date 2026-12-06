@@ -21,9 +21,16 @@ plain sentences about what the code does, with the citations that show it.
 checker looks for every name you mention in the lines you cite for that \
 statement, so cite the lines where the name appears.
 - A citation is the file path from an excerpt label plus a line range. Use \
-only line numbers that are shown, never lines a note says were left out, and \
-keep ranges tight: the few lines that do what the statement says, not a whole \
-function when three lines do the work.
+only line numbers that are shown, never lines a note says were left out.
+- Someone who reads nothing but the lines you cite for a statement should be \
+able to see everything that statement says. So cite all the lines it rests \
+on: the condition as well as what happens under it, the `return` as well as \
+the value being built, the `def` line if you say which function it is. Keep \
+the range no wider than that: not a whole function when three lines do the \
+work.
+- Say what the lines show and stop there. When the excerpts have a call to a \
+function but not its body, say that it is called, not what goes on inside \
+it. A name is not evidence of what the code behind it does.
 - Leave out anything you cannot cite. A short answer whose every statement \
 holds up is worth more to the reader than a fuller one with a statement they \
 cannot check.
@@ -64,12 +71,18 @@ there are more dependents than excerpts, the message says how many.
 
 {_FORMAT}
 
-Start with a statement that sums up who depends on the symbol. Then group \
-dependents that use it the same way instead of walking through them one by \
-one, and point out any that a change would be most likely to break. Mention \
-only dependents you were shown: anything else would be a guess about code \
-you have not seen. Set `answerable` to true, and use `missing` only if the \
-question asks for something the dependents do not tell you."""
+The reader is shown the number of dependents and the full list next to your \
+answer, taken straight from the analysis. Do not count them, total them up \
+or say where all of them live: a count cannot be read off the lines you cite, \
+and the list already has it right.
+
+Spend the statements on how the symbol is used. Group dependents that use it \
+the same way instead of walking through them one by one, and for each group \
+say what it relies on: the value returned, an argument, an attribute, being \
+able to subclass it. That is what tells the reader which change breaks whom. \
+Mention only dependents you were shown: anything else would be a guess about \
+code you have not seen. Set `answerable` to true, and use `missing` only if \
+the question asks for something the dependents do not tell you."""
 
 
 def search_message(question: str, excerpts: list[Excerpt]) -> str:
