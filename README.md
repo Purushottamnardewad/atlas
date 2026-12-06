@@ -504,8 +504,37 @@ did more: about one answer in six went back for a second try because a statement
 something its cited lines did not contain, and every one came back clean. Mostly the fix
 was to cite the extra line, sometimes to drop the name. A few flags were for sentences
 like "registered without `wrap`", where the name is absent on purpose; those cost a
-second call and nothing else. I have not run a smaller model, where I would expect the
-checker to matter more.
+second call and nothing else.
+
+**Smaller models.** I expected the checker to earn its keep on cheaper models, so the
+test half was run again with Sonnet 5.5 and Haiku 5.5. Same prompt, same excerpts.
+
+| test half | Opus 5.5 | Sonnet 5.5 | Haiku 5.5 |
+|---|---|---|---|
+| answerable questions answered | 0.95 | 0.95 | 0.94 |
+| answer cites the right code | 0.80 | 0.80 | 0.80 |
+| search missed (13): no answer / said so / silent | 3 / 10 / 0 | 3 / 9 / 1 | 4 / 8 / 1 |
+| absent features declined | 17 of 17 | 17 of 17 | 16 of 17 |
+| first-draft citations that pass the check | 448 of 448 | 424 of 424 | 361 of 361 |
+| first-draft statements naming something not in their lines | 4.8% | 9.4% | 8.4% |
+| answers sent back for a second try | 10 | 21 | 14 |
+| statements in final answers | 293 | 282 | 204 |
+| statements fully backed by their lines (judge) | 80.9% | 80.1% | 68.1% |
+| cost of the 88 questions | $3.58 | $2.06 | $0.11 |
+
+The expectation was half right. No model, not even the smallest, cited a line it had
+not been shown: numbered lines in the prompt seem to be enough for that, and that part
+of the checker is a guarantee that never had to act. The name check is the part that
+works harder as the model gets cheaper, about twice as often on Sonnet and Haiku as on
+Opus. Sonnet is close to Opus on everything measured here for a bit over half the
+price. Haiku costs a thirtieth, says less, is looser about it, and answered one
+question it should have declined: asked about CORS it described the generic `OPTIONS`
+handler, while saying in the same breath that this is not CORS handling. One caveat on
+the judge row: the judge is Sonnet 5.5, so the middle column is a model grading itself.
+
+One statement in each of the two smaller runs was shown with a warning for naming
+`__iexact`. That was the checker's mistake: the code says `"%s__iexact" % field` and the
+checker read `s__iexact` as the name. It is fixed and has a test.
 
 **Do the lines say what the statement says?** The checker cannot tell, so a second model
 (Sonnet 5.5) reads each statement next to only the lines it cites and answers yes, partly
@@ -543,8 +572,8 @@ uv run atlas eval answers-report benchmarks/django-5.1 --split test     # free
 ```
 
 `eval answers` says what the run will cost and asks before starting, saves after every
-answer and picks up where it stopped. Both halves, the dev re-run and the judging came
-to about $15. Every answer, every draft and every verdict with its reason is in
+answer and picks up where it stopped. Everything in this section (both halves, the dev
+re-run, three models and the judging) came to about $18. Every answer, every draft and every verdict with its reason is in
 [benchmarks/django-5.1/results/answers](benchmarks/django-5.1/results/answers).
 
 ### Graph expansion: tried, not kept
@@ -611,7 +640,8 @@ Limits of the answer numbers in particular:
 - **One retrieval pass.** In 8 of the 13 test questions the search missed, the note said
   the body of a method was not shown: the search had found the class or a caller. Letting
   the model ask for the lines it names would be the next thing to try. It is not built.
-- **One model, one judge.** No comparison across models yet.
+- **One judge.** All three models were graded by Sonnet 5.5, and only the Opus verdicts
+  were read by hand.
 
 ## Layout
 

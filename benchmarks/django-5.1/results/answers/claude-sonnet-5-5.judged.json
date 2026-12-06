@@ -1,0 +1,2970 @@
+{
+ "judge": "claude-sonnet-5-5",
+ "statements": [
+  {
+   "id": "admin-add-edit-form",
+   "statement": 0,
+   "text": "`ModelAdmin._changeform_view` is where both display and submission of the add/change form are handled. It decides add vs. change from `object_id`, and checks add permission for adds, or change permission on POST and view-or-change permission otherwise for edits.",
+   "cited": [
+    "django/contrib/admin/options.py:1822-1822",
+    "django/contrib/admin/options.py:1832-1847"
+   ],
+   "supported": "partly",
+   "reason": "Lines 1832-1847 show add vs. change decided from object_id and the add, change (POST), and view-or-change (non-POST) permission checks, but the claim that this method handles both display and submission of the form is not visible in the cited lines, which contain no form rendering or saving code."
+  },
+  {
+   "id": "admin-add-edit-form",
+   "statement": 1,
+   "text": "On a POST it builds the `ModelForm` from `request.POST` and `request.FILES` along with the formsets. If the form and formsets are valid it calls `save_model` and `save_related`, then logs and returns `response_add` or `response_change`.",
+   "cited": [
+    "django/contrib/admin/options.py:1858-1881"
+   ],
+   "supported": "yes",
+   "reason": "Lines 1858-1881 build the ModelForm from request.POST and request.FILES, create formsets, and when both the form and formsets are valid call save_model and save_related, then log the addition or change and return response_add or response_change."
+  },
+  {
+   "id": "admin-add-edit-form",
+   "statement": 2,
+   "text": "On a non-POST request it builds an unsubmitted form, using `get_changeform_initial_data` for an add or `instance=obj` for a change, plus the matching formsets.",
+   "cited": [
+    "django/contrib/admin/options.py:1884-1895"
+   ],
+   "supported": "partly",
+   "reason": "The lines show the add branch using get_changeform_initial_data and the change branch using instance=obj, each with its formsets, but the `if` condition that makes this the non-POST path is not in the cited lines."
+  },
+  {
+   "id": "admin-add-edit-form",
+   "statement": 3,
+   "text": "If the POST is invalid, or for a plain GET, it builds the `AdminForm` and the context, then returns `self.render_change_form(...)` to redisplay the form.",
+   "cited": [
+    "django/contrib/admin/options.py:1901-1912",
+    "django/contrib/admin/options.py:1927-1940",
+    "django/contrib/admin/options.py:1956-1958"
+   ],
+   "supported": "partly",
+   "reason": "The lines show AdminForm and context being built and render_change_form being returned, but the cited code does not show the earlier valid-POST branch that returns before this point, so the 'invalid POST or plain GET' condition cannot be seen."
+  },
+  {
+   "id": "admin-add-edit-form",
+   "statement": 4,
+   "text": "`ModelAdmin.render_change_form` adds the permission and option flags to the context and returns a `TemplateResponse`. It uses `add_form_template` or `change_form_template` if set, otherwise the `admin/.../change_form.html` templates.",
+   "cited": [
+    "django/contrib/admin/options.py:1324-1326",
+    "django/contrib/admin/options.py:1342-1346",
+    "django/contrib/admin/options.py:1370-1386"
+   ],
+   "supported": "yes",
+   "reason": "The lines show context.update adding add, change and has_view_permission, then choosing add_form_template (when adding) or change_form_template, and returning a TemplateResponse that falls back to the admin/.../change_form.html list when no template is set."
+  },
+  {
+   "id": "admin-delete-preview",
+   "statement": 0,
+   "text": "For a single object, `ModelAdmin._delete_view` calls `self.get_deleted_objects([obj], request)`. It unpacks the result into `deleted_objects`, `model_count`, `perms_needed` and `protected`, which feed the confirmation page.",
+   "cited": [
+    "django/contrib/admin/options.py:2201-2208"
+   ],
+   "supported": "partly",
+   "reason": "The lines show the call with `[obj]` and the unpacking into the four named variables, but they do not show those variables being used to build the confirmation page."
+  },
+  {
+   "id": "admin-delete-preview",
+   "statement": 1,
+   "text": "For the bulk action, `delete_selected` makes the same kind of call, `modeladmin.get_deleted_objects(queryset, request)`. It stores the result in `deletable_objects`, `model_count`, `perms_needed` and `protected`.",
+   "cited": [
+    "django/contrib/admin/actions.py:34-39"
+   ],
+   "supported": "yes",
+   "reason": "Lines 34-39 show `modeladmin.get_deleted_objects(queryset, request)` with its result unpacked into `deletable_objects`, `model_count`, `perms_needed` and `protected`, which is exactly what the statement says."
+  },
+  {
+   "id": "admin-delete-preview",
+   "statement": 2,
+   "text": "`NestedObjects.can_fast_delete` always returns `False`. Its docstring says this is so that the objects are loaded into memory and can be displayed on the confirm page.",
+   "cited": [
+    "django/contrib/admin/utils.py:242-247"
+   ],
+   "supported": "yes",
+   "reason": "The method unconditionally returns False on line 247, and its docstring (lines 243-245) states the objects are always loaded into memory so they can be shown on the confirm page."
+  },
+  {
+   "id": "admin-search-box",
+   "statement": 0,
+   "text": "`ChangeList.__init__` reads the search text from the request. It builds `self.search_form_class(request.GET)` and stores the cleaned `SEARCH_VAR` value in `self.query`, defaulting to an empty string.",
+   "cited": [
+    "django/contrib/admin/views/main.py:109-113"
+   ],
+   "supported": "yes",
+   "reason": "Lines 109 and 113 show the form built from request.GET and its cleaned_data SEARCH_VAR value stored in self.query with an `or \"\"` default, matching the statement."
+  },
+  {
+   "id": "admin-search-box",
+   "statement": 1,
+   "text": "`search_form_class` is `ChangeListSearchForm`, whose only field is a non-required `CharField` keyed by `SEARCH_VAR`.",
+   "cited": [
+    "django/contrib/admin/views/main.py:68-69",
+    "django/contrib/admin/views/main.py:60-65"
+   ],
+   "supported": "yes",
+   "reason": "Line 69 sets search_form_class to ChangeListSearchForm, and its __init__ (lines 63-65) assigns self.fields as a dict with only SEARCH_VAR mapped to a CharField(required=False, strip=False)."
+  },
+  {
+   "id": "admin-search-box",
+   "statement": 2,
+   "text": "Later in `__init__`, `self.queryset = self.get_queryset(request)` is called, followed by `self.get_results(request)`. This is the point where the list of objects is built.",
+   "cited": [
+    "django/contrib/admin/views/main.py:145-146"
+   ],
+   "supported": "yes",
+   "reason": "Lines 145-146 show `self.queryset = self.get_queryset(request)` followed by `self.get_results(request)`, and the names plainly indicate that the queryset and result list are built here."
+  },
+  {
+   "id": "admin-search-box",
+   "statement": 3,
+   "text": "`ChangeList.__init__` receives `search_fields` and stores it on `self.search_fields`. The `ModelAdmin` class declares `search_fields = ()` as a default, which subclasses such as `SiteAdmin` override.",
+   "cited": [
+    "django/contrib/admin/views/main.py:99-99",
+    "django/contrib/admin/options.py:653-653",
+    "django/contrib/sites/admin.py:8-8"
+   ],
+   "supported": "yes",
+   "reason": "Line 99 assigns the local name search_fields to self.search_fields inside ChangeList.__init__, ModelAdmin sets search_fields = () at line 653, and SiteAdmin sets its own tuple at line 8, though the cited lines do not show the __init__ signature or SiteAdmin's base class."
+  },
+  {
+   "id": "aggregate-query",
+   "statement": 0,
+   "text": "`Query.get_aggregation` is where the aggregate query is built. It resolves each aggregate expression against the query with `summarize=True` and raises `TypeError` if the result is not an aggregate.",
+   "cited": [
+    "django/db/models/sql/query.py:445-463"
+   ],
+   "supported": "partly",
+   "reason": "Lines 457-463 show each aggregate being resolved with summarize=True and a TypeError raised when it is not an aggregate, but the cited lines end before any query is built, so the claim that this is where the aggregate query is built is not shown."
+  },
+  {
+   "id": "aggregate-query",
+   "statement": 1,
+   "text": "`QuerySet.aggregate` hands its expressions to `get_aggregation` by calling `self.query.chain().get_aggregation(self.db, kwargs)`.",
+   "cited": [
+    "django/db/models/query.py:581-581",
+    "django/db/models/query.py:604-604"
+   ],
+   "supported": "yes",
+   "reason": "Line 604 shows aggregate returning self.query.chain().get_aggregation(self.db, kwargs), and line 581 confirms it is the aggregate method of QuerySet, which matches the statement."
+  },
+  {
+   "id": "aggregate-query",
+   "statement": 2,
+   "text": "`Query.get_count` clones the query and calls `get_aggregation` with `{\"__count\": Count(\"*\")}`. Counts therefore go through the same path.",
+   "cited": [
+    "django/db/models/sql/query.py:625-630"
+   ],
+   "supported": "partly",
+   "reason": "Lines 629-630 clearly show the clone and the `get_aggregation(using, {\"__count\": Count(\"*\")})` call, but the claim that counts share the same path as other callers or aggregates is not visible in these lines."
+  },
+  {
+   "id": "aggregate-query",
+   "statement": 3,
+   "text": "When the query has a group by, is sliced, already has aggregation, is distinct, or is a combinator query, `get_aggregation` wraps a cloned inner query in an `AggregateQuery`. That `AggregateQuery` is a `Query` subclass whose compiler is `SQLAggregateCompiler`.",
+   "cited": [
+    "django/db/models/sql/query.py:503-517",
+    "django/db/models/sql/subqueries.py:164-170"
+   ],
+   "supported": "yes",
+   "reason": "Lines 503-517 show the condition (group_by tuple, sliced, existing aggregation, distinct, combinator) leading to a cloned inner_query being wrapped in AggregateQuery, and lines 164-170 show AggregateQuery subclasses Query with compiler = \"SQLAggregateCompiler\"; the extra conditions (refs_subquery, refs_window, qualify) are just not mentioned, not contradicted."
+  },
+  {
+   "id": "append-slash",
+   "statement": 0,
+   "text": "The decision is made in `CommonMiddleware.should_redirect_with_slash`. It returns True only when `settings.APPEND_SLASH` is on, the path doesn't end in `/`, the path is not valid as-is, and the path with a slash appended is valid. It then returns the matched view's `should_append_slash` attribute (default True).",
+   "cited": [
+    "django/middleware/common.py:62-74"
+   ],
+   "supported": "yes",
+   "reason": "Lines 67-74 show all four conditions (APPEND_SLASH, no trailing slash, invalid as-is, valid with slash) and that it returns the matched view's should_append_slash attribute with default True, otherwise False."
+  },
+  {
+   "id": "append-slash",
+   "statement": 1,
+   "text": "`CommonMiddleware.process_response` acts on that decision: for a 404 response where `should_redirect_with_slash(request)` is true, it returns `response_redirect_class` pointed at `get_full_path_with_slash(request)`.",
+   "cited": [
+    "django/middleware/common.py:100-108"
+   ],
+   "supported": "yes",
+   "reason": "Lines 107-108 check for a 404 status and a true should_redirect_with_slash(request), then return self.response_redirect_class(self.get_full_path_with_slash(request)), exactly as stated."
+  },
+  {
+   "id": "append-slash",
+   "statement": 2,
+   "text": "`get_full_path_with_slash` builds the redirect target using `request.get_full_path(force_append_slash=True)` and `escape_leading_slashes`. In DEBUG mode it raises a `RuntimeError` for DELETE, POST, PUT or PATCH requests.",
+   "cited": [
+    "django/middleware/common.py:83-98"
+   ],
+   "supported": "yes",
+   "reason": "Lines 83-85 build new_path with get_full_path(force_append_slash=True) and escape_leading_slashes, and lines 86-97 raise RuntimeError when settings.DEBUG is true and the method is DELETE, POST, PUT or PATCH."
+  },
+  {
+   "id": "apps-loaded",
+   "statement": 0,
+   "text": "`Apps.populate` in `django/apps/registry.py` is where installed apps are imported and their models loaded. It is guarded by `ready` and `loading` checks under a lock, so it is idempotent and not reentrant.",
+   "cited": [
+    "django/apps/registry.py:61-84"
+   ],
+   "supported": "yes",
+   "reason": "The docstring says populate loads app configs and imports app and model modules, and the code shows the `ready` check, the lock, the `loading` check and the RuntimeError for reentrancy, which gives idempotent and not reentrant."
+  },
+  {
+   "id": "apps-loaded",
+   "statement": 1,
+   "text": "Phase 1 of `populate` loops over `installed_apps`. Each entry is used as is if it is an `AppConfig`, otherwise it is built with `AppConfig.create(entry)`, and the result is stored in `self.app_configs` by label.",
+   "cited": [
+    "django/apps/registry.py:87-99"
+   ],
+   "supported": "partly",
+   "reason": "The loop, the AppConfig-or-create branching, and storage in self.app_configs by label are all visible, but the lines do not show that this is labeled 'Phase 1' of populate, and they also include a duplicate-label check that the statement omits."
+  },
+  {
+   "id": "apps-loaded",
+   "statement": 2,
+   "text": "Phase 2 sets `apps_ready` and then calls `app_config.import_models()` for each app config, followed by `clear_cache()` and setting `models_ready`. Phase 3 calls each app config's `ready()` and then sets `ready`.",
+   "cited": [
+    "django/apps/registry.py:112-127"
+   ],
+   "supported": "partly",
+   "reason": "The order of import_models(), clear_cache(), models_ready, ready() and ready is shown, but line 112 sets apps_ready before the 'Phase 2' comment, so it is not part of Phase 2 as the statement says."
+  },
+  {
+   "id": "apps-loaded",
+   "statement": 3,
+   "text": "The `Apps.__init__` constructor calls `self.populate(installed_apps)` unless `installed_apps` is `None`, which is the case for the main registry. The excerpts do not show who populates the main registry.",
+   "cited": [
+    "django/apps/registry.py:57-59"
+   ],
+   "supported": "yes",
+   "reason": "Lines 58-59 show populate being called only when installed_apps is not None, the comment on line 57 ties the None case to the main registry, and the statement itself notes that who populates the main registry is not shown."
+  },
+  {
+   "id": "asgi-body",
+   "statement": 0,
+   "text": "`ASGIHandler.read_body` receives the body: it creates a `tempfile.SpooledTemporaryFile` sized by `settings.FILE_UPLOAD_MAX_MEMORY_SIZE`, which rolls over to disk as it fills.",
+   "cited": [
+    "django/core/handlers/asgi.py:252-257"
+   ],
+   "supported": "yes",
+   "reason": "Lines 255-257 create a tempfile.SpooledTemporaryFile with max_size=settings.FILE_UPLOAD_MAX_MEMORY_SIZE, the comment on line 254 says it rolls over to disk as it fills, and the docstring says the method reads the HTTP body."
+  },
+  {
+   "id": "asgi-body",
+   "statement": 1,
+   "text": "It loops on `await receive()`, writes each message's `body` chunk to the file, and stops when `more_body` is not set. It then seeks to 0 and returns the file. An `http.disconnect` message closes the file and raises `RequestAborted`.",
+   "cited": [
+    "django/core/handlers/asgi.py:258-271"
+   ],
+   "supported": "yes",
+   "reason": "Lines 258-271 show the loop on `await receive()`, writing `body` when present, breaking when `more_body` is falsy, then `seek(0)` and return, and the `http.disconnect` branch closes the file and raises `RequestAborted`."
+  },
+  {
+   "id": "asgi-body",
+   "statement": 2,
+   "text": "`ASGIHandler.handle` calls `self.read_body(receive)` to get `body_file`, and returns early if `RequestAborted` is raised.",
+   "cited": [
+    "django/core/handlers/asgi.py:169-172"
+   ],
+   "supported": "yes",
+   "reason": "Lines 169-172 show `body_file = await self.read_body(receive)` inside a try block, with `except RequestAborted: return` returning early."
+  },
+  {
+   "id": "asgi-body",
+   "statement": 3,
+   "text": "`handle` then passes `body_file` to `create_request`, which builds the request with `self.request_class(scope, body_file)`. `ASGIRequest.__init__` assigns the file as the request's `_stream`.",
+   "cited": [
+    "django/core/handlers/asgi.py:177-177",
+    "django/core/handlers/asgi.py:279-279",
+    "django/core/handlers/asgi.py:102-103"
+   ],
+   "supported": "yes",
+   "reason": "Line 177 passes body_file to create_request, line 279 builds the request via self.request_class(scope, body_file), and lines 102-103 assign body_file to self._stream in ASGIRequest.__init__."
+  },
+  {
+   "id": "atomic-leave",
+   "statement": 0,
+   "text": "The commit/rollback decision is made in `Atomic.__exit__`. It first pops the block from `connection.atomic_blocks`, and pops a savepoint id from `connection.savepoint_ids`, or else clears `in_atomic_block` so commit and rollback are allowed.",
+   "cited": [
+    "django/db/transaction.py:224-234"
+   ],
+   "supported": "partly",
+   "reason": "The lines show the pop of atomic_blocks, the savepoint_ids pop, and the else branch clearing in_atomic_block, but the commit/rollback decision itself is not in lines 224-234."
+  },
+  {
+   "id": "atomic-leave",
+   "statement": 1,
+   "text": "On a normal exit (`exc_type is None` and not `needs_rollback`), the outermost block calls `connection.commit()`. If that raises `DatabaseError`, it tries `connection.rollback()`, closes the connection if the rollback fails, and re-raises.",
+   "cited": [
+    "django/db/transaction.py:242-243",
+    "django/db/transaction.py:260-271"
+   ],
+   "supported": "yes",
+   "reason": "The else branch of `if connection.in_atomic_block` (lines 260-271) runs on a normal exit and calls `connection.commit()`. On `DatabaseError` it tries `connection.rollback()`, calls `connection.close()` if that raises `Error`, and then re-raises."
+  },
+  {
+   "id": "atomic-leave",
+   "statement": 2,
+   "text": "On a normal exit from a nested block that has a savepoint, `__exit__` calls `connection.savepoint_commit(sid)`. If that raises `DatabaseError`, it tries `savepoint_rollback(sid)` followed by `savepoint_commit(sid)`, and sets `needs_rollback = True` if that fails.",
+   "cited": [
+    "django/db/transaction.py:243-259"
+   ],
+   "supported": "partly",
+   "reason": "The lines show savepoint_commit(sid), the fallback to savepoint_rollback then savepoint_commit on DatabaseError, and needs_rollback = True on Error, but the condition that this is a normal exit (no exception) is not in the cited lines."
+  },
+  {
+   "id": "atomic-leave",
+   "statement": 3,
+   "text": "On an exception or when `needs_rollback` is set, `__exit__` rolls back. A nested block with a savepoint calls `savepoint_rollback(sid)` and then `savepoint_commit(sid)`. A nested block without one sets `needs_rollback = True`. The outermost block calls `connection.rollback()` and closes the connection if that fails.",
+   "cited": [
+    "django/db/transaction.py:272-299"
+   ],
+   "supported": "partly",
+   "reason": "The lines show the savepoint rollback then release, the needs_rollback fallback, and the outermost rollback with close on error, but the trigger (exception or needs_rollback set) lies in the condition above line 272 and is not visible."
+  },
+  {
+   "id": "atomic-leave",
+   "statement": 4,
+   "text": "The `finally` clause of `__exit__` runs after the commit or rollback. When the outermost block exits, it either sets `connection.connection = None` if `closed_in_transaction`, or calls `set_autocommit(True)`.",
+   "cited": [
+    "django/db/transaction.py:301-307"
+   ],
+   "supported": "partly",
+   "reason": "The lines show the finally branch choosing between `connection.connection = None` and `set_autocommit(True)` at outermost exit, but the try body is not cited, so the claim that it runs after the commit or rollback cannot be seen."
+  },
+  {
+   "id": "body-size-limit",
+   "statement": 0,
+   "text": "`HttpRequest.body` raises `RequestDataTooBig` when `settings.DATA_UPLOAD_MAX_MEMORY_SIZE` is set and the `CONTENT_LENGTH` in `META` exceeds it.",
+   "cited": [
+    "django/http/request.py:333-340"
+   ],
+   "supported": "yes",
+   "reason": "The lines check that DATA_UPLOAD_MAX_MEMORY_SIZE is not None and that int(META CONTENT_LENGTH or 0) exceeds it, then raise RequestDataTooBig, matching the statement."
+  },
+  {
+   "id": "body-size-limit",
+   "statement": 1,
+   "text": "`ASGIHandler.create_request` catches `RequestDataTooBig` and returns `(None, HttpResponse(\"413 Payload too large\", status=413))`, so under ASGI the request is refused with a 413 response.",
+   "cited": [
+    "django/core/handlers/asgi.py:273-273",
+    "django/core/handlers/asgi.py:287-288"
+   ],
+   "supported": "yes",
+   "reason": "Lines 287-288 show the except RequestDataTooBig branch returning (None, HttpResponse(\"413 Payload too large\", status=413)), within create_request as defined on line 273, which is a 413 refusal."
+  },
+  {
+   "id": "cache-key-parts",
+   "statement": 0,
+   "text": "`BaseCache.make_key` uses the given `version`, falling back to `self.version` when it is `None`, and returns `self.key_func(key, self.key_prefix, version)`.",
+   "cited": [
+    "django/core/cache/backends/base.py:98-109"
+   ],
+   "supported": "yes",
+   "reason": "Lines 106-109 show version defaulting to self.version when None and the return of self.key_func(key, self.key_prefix, version), exactly as stated."
+  },
+  {
+   "id": "cache-key-parts",
+   "statement": 1,
+   "text": "The default key function, `default_key_func`, composes the final key as a string in the form `key_prefix:version:key`, via `\"%s:%s:%s\" % (key_prefix, version, key)`.",
+   "cited": [
+    "django/core/cache/backends/base.py:32-40"
+   ],
+   "supported": "yes",
+   "reason": "Line 40 returns \"%s:%s:%s\" % (key_prefix, version, key), which is exactly the key_prefix:version:key string form the statement describes."
+  },
+  {
+   "id": "cache-key-parts",
+   "statement": 2,
+   "text": "The `make_key` docstring says a different key function can be provided when the cache is constructed, or the cache backend can be subclassed, to change how keys are made.",
+   "cited": [
+    "django/core/cache/backends/base.py:99-105"
+   ],
+   "supported": "yes",
+   "reason": "The cited docstring explicitly says a different key function can be provided at cache construction, or the backend can be subclassed to provide custom key making behavior."
+  },
+  {
+   "id": "cascade-gather",
+   "statement": 0,
+   "text": "`Collector.collect` in `django/db/models/deletion.py` is where objects to be deleted are gathered together with their related objects. It first calls `self.add` to register the objects and returns early if none are new.",
+   "cited": [
+    "django/db/models/deletion.py:282-286"
+   ],
+   "supported": "partly",
+   "reason": "Lines 282-286 show collect calling self.add and returning early when new_objs is empty, but the gathering of related objects is not visible in these lines, and 'first' cannot be confirmed from this excerpt."
+  },
+  {
+   "id": "cascade-gather",
+   "statement": 1,
+   "text": "If `collect_related` is true, `collect` loops over `get_candidate_relations_to_delete(model._meta)`. It skips `DO_NOTHING` relations and fetches the related rows for each remaining relation with `self.related_objects` in batches.",
+   "cited": [
+    "django/db/models/deletion.py:305-324"
+   ],
+   "supported": "partly",
+   "reason": "The loop over candidate relations, the DO_NOTHING skip and the batched related_objects call are all visible, but not every remaining relation is fetched: fast-deletable ones are queued in model_fast_deletes and skipped, and keep_parents relations are skipped too."
+  },
+  {
+   "id": "cascade-gather",
+   "statement": 2,
+   "text": "`Collector.related_objects` builds a `Q` predicate joined with OR over `related_fields`, using `__in` on the given `objs`. It returns `related_model._base_manager.using(self.using).filter(predicate)`.",
+   "cited": [
+    "django/db/models/deletion.py:399-407"
+   ],
+   "supported": "yes",
+   "reason": "Lines 403-407 build a Q via Q.create with `<field name>__in` pairs over related_fields joined by Q.OR, then return related_model._base_manager.using(self.using).filter(predicate)."
+  },
+  {
+   "id": "cascade-gather",
+   "statement": 3,
+   "text": "Each batch of related objects is passed to the field's `on_delete` handler, and `ProtectedError`s are collected and re-raised together. Related models that qualify under `can_fast_delete` are instead appended to `self.fast_deletes`.",
+   "cited": [
+    "django/db/models/deletion.py:319-321",
+    "django/db/models/deletion.py:344-349",
+    "django/db/models/deletion.py:360-364"
+   ],
+   "supported": "partly",
+   "reason": "Lines 344-349 show on_delete being called and ProtectedErrors accumulated in protected_objects, and lines 319-364 show fast-delete models being appended to self.fast_deletes, but the batch loop and the re-raising of the collected errors are not in the cited lines."
+  },
+  {
+   "id": "cascade-gather",
+   "statement": 4,
+   "text": "Parent model instances are also collected recursively, using `collect_related=False`, unless `keep_parents` is set.",
+   "cited": [
+    "django/db/models/deletion.py:290-304"
+   ],
+   "supported": "yes",
+   "reason": "The block runs only when `keep_parents` is false and recursively calls `self.collect` on each parent object with `collect_related=False`, which is exactly what the statement says."
+  },
+  {
+   "id": "cascade-gather",
+   "statement": 5,
+   "text": "The admin's `get_deleted_objects` uses a `NestedObjects` collector and calls `collector.collect(objs)` to find what else would be deleted.",
+   "cited": [
+    "django/contrib/admin/utils.py:137-138"
+   ],
+   "supported": "yes",
+   "reason": "Lines 137-138 create a NestedObjects collector and call collector.collect(objs), within the get_deleted_objects symbol, which plainly serves to gather related objects that would be deleted."
+  },
+  {
+   "id": "conditions-and-or",
+   "statement": 0,
+   "text": "`QuerySet.__and__` merges two querysets with AND. After the sanity checks and the `EmptyQuerySet` shortcuts, it chains a copy and calls `combined.query.combine(other.query, sql.AND)`.",
+   "cited": [
+    "django/db/models/query.py:457-467"
+   ],
+   "supported": "yes",
+   "reason": "The lines show the sanity checks, the EmptyQuerySet early returns, then self._chain() creating a copy and combined.query.combine(other.query, sql.AND) being called, exactly as described."
+  },
+  {
+   "id": "conditions-and-or",
+   "statement": 1,
+   "text": "`QuerySet.__or__` does the same with OR. It calls `combined.query.combine(other.query, sql.OR)`, first wrapping either side in a `pk__in` subquery if `can_filter()` is false. `__xor__` follows the same pattern with `sql.XOR`.",
+   "cited": [
+    "django/db/models/query.py:469-486",
+    "django/db/models/query.py:502-505"
+   ],
+   "supported": "yes",
+   "reason": "Lines 476-485 show `__or__` wrapping self and other in a `pk__in` subquery when `can_filter()` is false, then calling `combine(other.query, sql.OR)`; lines 502-505 show `__xor__` wrapping other the same way and calling `combine(..., sql.XOR)`."
+  },
+  {
+   "id": "conditions-and-or",
+   "statement": 2,
+   "text": "`Query.combine(self, rhs, connector)` performs the actual merge. It clones `rhs`, relabels its aliases, and adds the relabeled copy of the `rhs` where-clause to the current one with `self.where.add(w, connector)`.",
+   "cited": [
+    "django/db/models/sql/query.py:674-674",
+    "django/db/models/sql/query.py:699-700",
+    "django/db/models/sql/query.py:756-758"
+   ],
+   "supported": "yes",
+   "reason": "Line 699 clones `rhs`, line 700 bumps its alias prefix, and lines 756-758 clone `rhs.where`, relabel it with `change_map`, and add it via `self.where.add(w, connector)`."
+  },
+  {
+   "id": "content-type-lookup",
+   "statement": 0,
+   "text": "`ContentTypeManager.get_for_model` is the main place: it checks the cache with `_get_from_cache(opts)` first, and on a `KeyError` it loads the record with `self.get(...)`, falling back to `get_or_create`, then stores it with `_add_to_cache` before returning it.",
+   "cited": [
+    "django/contrib/contenttypes/models.py:41-45",
+    "django/contrib/contenttypes/models.py:49-61"
+   ],
+   "supported": "yes",
+   "reason": "Lines 41-61 show the cache lookup via _get_from_cache(opts), the KeyError fallthrough, self.get(...), the get_or_create fallback on DoesNotExist, then _add_to_cache and return; the 'main place' framing is only a characterization."
+  },
+  {
+   "id": "content-type-lookup",
+   "statement": 1,
+   "text": "`ContentTypeManager.get_for_models` does the same for several models at once: models missing from the cache are collected in `needed_models`/`needed_opts` and looked up with one `self.filter(condition)` query, and each result found is added with `_add_to_cache`.",
+   "cited": [
+    "django/contrib/contenttypes/models.py:72-80",
+    "django/contrib/contenttypes/models.py:90-95"
+   ],
+   "supported": "yes",
+   "reason": "Lines 72-80 collect cache misses into needed_models and needed_opts, line 90 runs a single self.filter(condition), and lines 91-95 map each result back to its models and call _add_to_cache."
+  },
+  {
+   "id": "content-type-lookup",
+   "statement": 2,
+   "text": "Content types not found in the database are created with `self.create(...)` in `get_for_models` and also added to the cache.",
+   "cited": [
+    "django/contrib/contenttypes/models.py:97-101"
+   ],
+   "supported": "yes",
+   "reason": "The loop calls self.create(app_label=..., model=...) for each needed entry and then self._add_to_cache(self.db, ct); the surrounding method name and the needed_opts variable plainly indicate these are the types missing from the database."
+  },
+  {
+   "id": "content-type-lookup",
+   "statement": 3,
+   "text": "`GenericRelation.get_content_type` calls `ContentType.objects.get_for_model` for its model, so it gets the cached lookup behaviour.",
+   "cited": [
+    "django/contrib/contenttypes/fields.py:520-526"
+   ],
+   "supported": "partly",
+   "reason": "The lines show get_content_type calling ContentType.objects.get_for_model(self.model, for_concrete_model=...), but the caching behaviour is not visible in these lines since get_for_model's implementation is not shown."
+  },
+  {
+   "id": "credentials-check-db",
+   "statement": 0,
+   "text": "`ModelBackend.authenticate` is where the default backend does this. It falls back to `kwargs.get(UserModel.USERNAME_FIELD)` when `username` is None, and returns early if `username` or `password` is None.",
+   "cited": [
+    "django/contrib/auth/backends.py:36-40"
+   ],
+   "supported": "partly",
+   "reason": "Lines 37-40 show the fallback to kwargs.get(UserModel.USERNAME_FIELD) and the early return when username or password is None, but nothing in them shows that ModelBackend is the default backend or what \"this\" refers to."
+  },
+  {
+   "id": "credentials-check-db",
+   "statement": 1,
+   "text": "It looks the user up with `UserModel._default_manager.get_by_natural_key(username)`.",
+   "cited": [
+    "django/contrib/auth/backends.py:41-42"
+   ],
+   "supported": "yes",
+   "reason": "Line 42 shows the user being fetched with exactly `UserModel._default_manager.get_by_natural_key(username)`."
+  },
+  {
+   "id": "credentials-check-db",
+   "statement": 2,
+   "text": "If the user does not exist, it calls `UserModel().set_password(password)` to reduce the timing difference between existing and nonexistent users.",
+   "cited": [
+    "django/contrib/auth/backends.py:43-46"
+   ],
+   "supported": "yes",
+   "reason": "The except UserModel.DoesNotExist branch calls UserModel().set_password(password), and the comment states this runs the hasher once to reduce the timing difference between existing and nonexistent users."
+  },
+  {
+   "id": "credentials-check-db",
+   "statement": 3,
+   "text": "If the user is found, the password is verified with `user.check_password(password)` together with `self.user_can_authenticate(user)`, and the user is returned only if both pass.",
+   "cited": [
+    "django/contrib/auth/backends.py:47-49"
+   ],
+   "supported": "yes",
+   "reason": "Line 48 requires both `user.check_password(password)` and `self.user_can_authenticate(user)` to be truthy via `and` before line 49 returns the user; the `else` branch plausibly corresponds to the user being found."
+  },
+  {
+   "id": "csrf-origin",
+   "statement": 0,
+   "text": "`CsrfViewMiddleware.process_view` checks the Origin header: if `HTTP_ORIGIN` is in `request.META` and `_origin_verified(request)` is false, it returns `self._reject(...)` with `REASON_BAD_ORIGIN`. This happens only after safe methods and the test-suite bypass have returned early.",
+   "cited": [
+    "django/middleware/csrf.py:424-440"
+   ],
+   "supported": "yes",
+   "reason": "Lines 424-432 return early for safe methods and for `_dont_enforce_csrf_checks`, and lines 436-440 then reject with `REASON_BAD_ORIGIN` when `HTTP_ORIGIN` is present and `_origin_verified` is false."
+  },
+  {
+   "id": "csrf-origin",
+   "statement": 1,
+   "text": "`_origin_verified` does the actual comparison. It accepts the origin if it equals the scheme plus `request.get_host()`, or if it is in `self.allowed_origins_exact`.",
+   "cited": [
+    "django/middleware/csrf.py:271-285"
+   ],
+   "supported": "yes",
+   "reason": "Lines 278-283 build the scheme (https if secure, otherwise http) plus request.get_host() and return True on equality, and line 284-285 returns True if the origin is in self.allowed_origins_exact."
+  },
+  {
+   "id": "csrf-origin",
+   "statement": 2,
+   "text": "If neither matches, `_origin_verified` parses the origin with `urlparse` and returns true if its netloc passes `is_same_domain` against any host in `self.allowed_origin_subdomains` for the request's scheme.",
+   "cited": [
+    "django/middleware/csrf.py:286-295"
+   ],
+   "supported": "partly",
+   "reason": "Lines 286-295 show the urlparse call and the any(is_same_domain(netloc, host)) check over allowed_origin_subdomains for the scheme, but the 'if neither matches' precondition comes from earlier lines that are not cited."
+  },
+  {
+   "id": "csrf-origin",
+   "statement": 3,
+   "text": "The trusted-origin collections come from `settings.CSRF_TRUSTED_ORIGINS`. `allowed_origins_exact` holds entries without `*`, and `allowed_origin_subdomains` maps schemes to netlocs of wildcard entries.",
+   "cited": [
+    "django/middleware/csrf.py:181-183",
+    "django/middleware/csrf.py:185-198"
+   ],
+   "supported": "yes",
+   "reason": "Both cached properties read settings.CSRF_TRUSTED_ORIGINS; the exact set keeps origins without '*', and the subdomain mapping groups netlocs (with leading '*' stripped) by scheme for origins containing '*'."
+  },
+  {
+   "id": "deferred-field-read",
+   "statement": 0,
+   "text": "`DeferredAttribute.__get__` runs when a deferred field is read on a model instance. It is the wrapper for a deferred-loading field, and the query is executed on first read.",
+   "cited": [
+    "django/db/models/query_utils.py:192-196",
+    "django/db/models/query_utils.py:201-205"
+   ],
+   "supported": "yes",
+   "reason": "The class docstring says DeferredAttribute wraps a deferred-loading field and runs the query on first read, and the __get__ docstring says it retrieves and caches the value on first lookup, which matches the statement."
+  },
+  {
+   "id": "deferred-field-read",
+   "statement": 1,
+   "text": "If the field's `attname` is not already in the instance's `__dict__`, `__get__` first calls `_check_parent_chain` to see whether an already loaded value can be reused.",
+   "cited": [
+    "django/db/models/query_utils.py:208-213"
+   ],
+   "supported": "yes",
+   "reason": "Lines 208-213 show data = instance.__dict__, field_name = self.field.attname, and when field_name is not in data, the code calls self._check_parent_chain(instance), with a comment about reusing an already loaded value."
+  },
+  {
+   "id": "deferred-field-read",
+   "statement": 2,
+   "text": "When no value comes from the parent chain, `__get__` calls `instance.refresh_from_db(fields=[field_name])` to load just that field. It raises `AttributeError` instead if the instance has no pk and the field is `generated`.",
+   "cited": [
+    "django/db/models/query_utils.py:214-219"
+   ],
+   "supported": "partly",
+   "reason": "The lines show the AttributeError for a pk-less generated field and the otherwise-taken refresh_from_db(fields=[field_name]) call, but they only show `val is None`, not that val comes from a parent chain."
+  },
+  {
+   "id": "deferred-field-read",
+   "statement": 3,
+   "text": "If `_check_parent_chain` returned a value, it is stored in the instance data under `field_name`. In either case `__get__` returns `data[field_name]`.",
+   "cited": [
+    "django/db/models/query_utils.py:213-214",
+    "django/db/models/query_utils.py:220-222"
+   ],
+   "supported": "yes",
+   "reason": "Line 214 branches on `val is None`, the `else` at lines 220-221 stores `data[field_name] = val` for a non-None result, and line 222 sits outside that if/else so it returns `data[field_name]` on both paths."
+  },
+  {
+   "id": "dotted-variable",
+   "statement": 0,
+   "text": "`Variable._resolve_lookup` walks each part of the dotted name in `self.lookups`, starting from the context, and updates `current` with each bit. The first attempt for each bit is a dictionary-style lookup, `current[bit]`.",
+   "cited": [
+    "django/template/base.py:879-883"
+   ],
+   "supported": "yes",
+   "reason": "Lines 879-883 show `current` starting as `context`, a loop over `self.lookups`, and `current = current[bit]` as the first (try) attempt, labeled as a dictionary lookup."
+  },
+  {
+   "id": "dotted-variable",
+   "statement": 1,
+   "text": "If the dictionary lookup raises `TypeError`, `AttributeError`, `KeyError`, `ValueError` or `IndexError`, it falls back to attribute lookup with `getattr(current, bit)`. When `current` is a `BaseContext` and the class has an attribute named `bit`, the code raises `AttributeError` so that class attributes are not returned.",
+   "cited": [
+    "django/template/base.py:886-893"
+   ],
+   "supported": "partly",
+   "reason": "The except clause, the fallback to getattr(current, bit) and the BaseContext check that raises AttributeError are all visible, but the try body is not cited, so the claim that the exceptions come from a dictionary lookup cannot be seen."
+  },
+  {
+   "id": "dotted-variable",
+   "statement": 2,
+   "text": "If the attribute lookup raises `TypeError` or `AttributeError`, the exception is re-raised when `current` is not a `BaseContext` and `bit` is in `dir(current)`, which covers an error raised inside a property. Otherwise it tries a list-index lookup with `current[int(bit)]`.",
+   "cited": [
+    "django/template/base.py:894-899"
+   ],
+   "supported": "yes",
+   "reason": "Lines 894-899 show the except clause for TypeError/AttributeError, the re-raise when current is not a BaseContext and bit is in dir(current) (commented as covering @property errors), and otherwise the list-index lookup current[int(bit)]."
+  },
+  {
+   "id": "dotted-variable",
+   "statement": 3,
+   "text": "If the list-index lookup raises `IndexError`, `ValueError`, `KeyError` or `TypeError`, the method raises `VariableDoesNotExist` with the message \"Failed lookup for key\".",
+   "cited": [
+    "django/template/base.py:900-909"
+   ],
+   "supported": "partly",
+   "reason": "The lines show those four exceptions being caught and VariableDoesNotExist raised with a message starting \"Failed lookup for key\", but the full message is \"Failed lookup for key [%s] in %r\" with (bit, current) as arguments, and the lines do not show that this is the list-index lookup (the try body is not cited)."
+  },
+  {
+   "id": "email-address-valid",
+   "statement": 0,
+   "text": "`EmailValidator.__call__` does the check: it rejects empty values, values without `@`, or values over 320 characters, then splits on the last `@` into `user_part` and `domain_part`.",
+   "cited": [
+    "django/core/validators.py:254-260"
+   ],
+   "supported": "yes",
+   "reason": "Line 257-258 raise ValidationError for empty values, values lacking '@', or length over 320, and line 260 uses rsplit('@', 1) to split on the last '@' into user_part and domain_part."
+  },
+  {
+   "id": "email-address-valid",
+   "statement": 1,
+   "text": "The part before the `@` is checked in `__call__` by matching `user_part` against `self.user_regex`, and a `ValidationError` is raised if it does not match.",
+   "cited": [
+    "django/core/validators.py:262-263"
+   ],
+   "supported": "yes",
+   "reason": "Line 262 matches user_part against self.user_regex and line 263 raises ValidationError when there is no match; that user_part is the pre-@ portion is a plain reading of the name, and the cited symbol is __call__."
+  },
+  {
+   "id": "email-address-valid",
+   "statement": 2,
+   "text": "The `user_regex` class attribute is a regex accepting a dot-atom or a quoted-string form.",
+   "cited": [
+    "django/core/validators.py:226-233"
+   ],
+   "supported": "yes",
+   "reason": "Lines 226-233 define user_regex as a compiled regex with two alternatives, commented as dot-atom (lines 227-228) and quoted-string (lines 229-231), joined by `|`; being at class indentation it is a class attribute."
+  },
+  {
+   "id": "email-address-valid",
+   "statement": 3,
+   "text": "The domain is checked in `__call__` unless it is in `domain_allowlist`; it calls `validate_domain_part`, and if that fails it retries with the `punycode` form of the domain before raising `ValidationError`.",
+   "cited": [
+    "django/core/validators.py:265-276"
+   ],
+   "supported": "yes",
+   "reason": "Lines 265-276 show the allowlist short-circuit, the call to validate_domain_part, the punycode retry on failure (returning if valid), and the ValidationError raised otherwise."
+  },
+  {
+   "id": "email-address-valid",
+   "statement": 4,
+   "text": "`validate_domain_part` returns True if `domain_regex` matches, or if `literal_regex` matches a bracketed literal whose contents pass `validate_ipv46_address`; otherwise it returns False.",
+   "cited": [
+    "django/core/validators.py:278-290"
+   ],
+   "supported": "partly",
+   "reason": "The lines show the domain_regex check, the literal_regex match with its group validated by validate_ipv46_address, and the False fallthrough, but the 'bracketed' detail cannot be seen because the regex definition is not in the cited lines."
+  },
+  {
+   "id": "email-header-injection",
+   "statement": 0,
+   "text": "`forbid_multi_line_headers` rejects header values containing `\\n` or `\\r` by raising `BadHeaderError`, with the docstring stating this prevents header injection.",
+   "cited": [
+    "django/core/mail/message.py:55-56",
+    "django/core/mail/message.py:59-62"
+   ],
+   "supported": "yes",
+   "reason": "Lines 59-62 raise BadHeaderError when val contains '\\n' or '\\r', and the docstring on line 56 says it forbids multi-line headers to prevent header injection."
+  },
+  {
+   "id": "email-header-injection",
+   "statement": 1,
+   "text": "For addresses, `sanitize_address` also rejects newlines: it raises `ValueError` if the name, local part or domain contains `\\n` or `\\r`.",
+   "cited": [
+    "django/core/mail/message.py:104-106"
+   ],
+   "supported": "yes",
+   "reason": "Line 104 concatenates nm, localpart and domain, and lines 105-106 raise ValueError if the result contains \\n or \\r, which matches the statement."
+  },
+  {
+   "id": "email-header-injection",
+   "statement": 2,
+   "text": "`forbid_multi_line_headers` calls `sanitize_address` for address headers when the value is non-ASCII, so that newline check is applied on that path.",
+   "cited": [
+    "django/core/mail/message.py:63-69"
+   ],
+   "supported": "partly",
+   "reason": "Lines 63-69 show sanitize_address being called for each address of an ADDRESS_HEADERS header when val.encode('ascii') raises UnicodeEncodeError, but the newline check is not visible here (neither in this snippet nor in sanitize_address itself)."
+  },
+  {
+   "id": "field-rename-detected",
+   "statement": 0,
+   "text": "`MigrationAutodetector.create_renamed_fields` looks at fields that are only in the new state (`new_field_keys - old_field_keys`) and checks them against fields that exist only in the old state, restricted to the same app and model.",
+   "cited": [
+    "django/db/migrations/autodetector.py:1009-1011",
+    "django/db/migrations/autodetector.py:1020-1024"
+   ],
+   "supported": "yes",
+   "reason": "The lines iterate over sorted(new_field_keys - old_field_keys) for new-only fields, then over old-only fields (old_field_keys - new_field_keys) filtered by matching app_label and model_name; the 'checks them against' comparison is implied by the nested loop fetching old_field."
+  },
+  {
+   "id": "field-rename-detected",
+   "statement": 1,
+   "text": "It decides a pair is a rename candidate by comparing `deep_deconstruct` output of the new and old field. They match if the deconstructions are equal, or if they differ only by a `db_column` equal to the old field's column.",
+   "cited": [
+    "django/db/migrations/autodetector.py:1019-1019",
+    "django/db/migrations/autodetector.py:1025-1025",
+    "django/db/migrations/autodetector.py:1035-1042"
+   ],
+   "supported": "yes",
+   "reason": "Lines 1019 and 1025 compute deep_deconstruct for the new and old fields, and lines 1036-1042 accept either equal deconstructions or equal first two elements with the old kwargs plus db_column=old_db_column equal to the new kwargs."
+  },
+  {
+   "id": "field-rename-detected",
+   "statement": 2,
+   "text": "Before comparing, if the field is a relation whose old deconstruction has a `to`, it substitutes the new name for a renamed target model using `renamed_models_rel`, so a model rename does not block detection.",
+   "cited": [
+    "django/db/migrations/autodetector.py:1026-1033"
+   ],
+   "supported": "partly",
+   "reason": "The lines show the relation check, the `to` lookup and the substitution via `renamed_models_rel`, but the comparison that follows and the effect on rename detection are not visible in them."
+  },
+  {
+   "id": "field-rename-detected",
+   "statement": 3,
+   "text": "On a match, it calls `self.questioner.ask_rename(...)`. If that returns true, it appends to `renamed_operations`, updates `old_field_keys`, records `renamed_fields[app_label, model_name, field_name]` and breaks out of the scan.",
+   "cited": [
+    "django/db/migrations/autodetector.py:1043-1065"
+   ],
+   "supported": "yes",
+   "reason": "Lines 1043-1065 show the ask_rename call, and inside its true branch the append to renamed_operations, the old_field_keys remove/add, the renamed_fields assignment, and the break."
+  },
+  {
+   "id": "field-rename-detected",
+   "statement": 4,
+   "text": "`generate_renamed_fields` then turns each entry in `renamed_operations` into a `RenameField` operation, preceded by an `AlterField` if the `db_column` differs. `_detect_changes` calls `create_renamed_fields` first and `generate_renamed_fields` afterwards.",
+   "cited": [
+    "django/db/migrations/autodetector.py:1078-1100",
+    "django/db/migrations/autodetector.py:200-210"
+   ],
+   "supported": "yes",
+   "reason": "Lines 1078-1100 show the loop over `self.renamed_operations` adding an `AlterField` when `rem_db_column != field.db_column` and then a `RenameField`, and lines 200 and 210 show `create_renamed_fields()` called before `generate_renamed_fields()` in `_detect_changes`."
+  },
+  {
+   "id": "file-cache-expiry",
+   "statement": 0,
+   "text": "`FileBasedCache._is_expired` takes an open cache file, reads an expiry value from it with `pickle.load`, and treats the entry as expired if that value is not `None` and is earlier than `time.time()`. An empty file (`EOFError`) is treated as expired with `exp = 0`.",
+   "cited": [
+    "django/core/cache/backends/filebased.py:148-156"
+   ],
+   "supported": "yes",
+   "reason": "Lines 148-156 show the method taking open file f, loading exp via pickle.load, setting exp = 0 on EOFError (empty file), and the condition `exp is not None and exp < time.time()` for expiry."
+  },
+  {
+   "id": "file-cache-expiry",
+   "statement": 1,
+   "text": "When `_is_expired` finds an entry expired, it closes the file, calls `self._delete(f.name)` and returns `True`; otherwise it returns `False`.",
+   "cited": [
+    "django/core/cache/backends/filebased.py:156-160"
+   ],
+   "supported": "yes",
+   "reason": "Lines 156-160 show that when exp is not None and less than time.time(), the file is closed, self._delete(f.name) is called and True is returned; otherwise False is returned."
+  },
+  {
+   "id": "file-cache-expiry",
+   "statement": 2,
+   "text": "`FileBasedCache.get` opens the key's file and only returns the unpickled value if `_is_expired(f)` is false; otherwise it falls through to return `default`.",
+   "cited": [
+    "django/core/cache/backends/filebased.py:31-39"
+   ],
+   "supported": "yes",
+   "reason": "The code opens the file from _key_to_file, returns pickle.loads(zlib.decompress(f.read())) only when _is_expired(f) is false, and otherwise (expired or FileNotFoundError) falls through to return default."
+  },
+  {
+   "id": "file-cache-expiry",
+   "statement": 3,
+   "text": "`has_key` and `touch` also rely on `_is_expired`: `has_key` returns `not self._is_expired(f)`, and `touch` returns `False` if the entry is expired.",
+   "cited": [
+    "django/core/cache/backends/filebased.py:91-97",
+    "django/core/cache/backends/filebased.py:65-67"
+   ],
+   "supported": "yes",
+   "reason": "Line 95 shows has_key returning `not self._is_expired(f)`, and lines 66-67 show touch calling `_is_expired(f)` and returning False when it is true."
+  },
+  {
+   "id": "filename-taken",
+   "statement": 0,
+   "text": "In `FileSystemStorage._save`, a new file is opened with `os.O_CREAT | os.O_EXCL`, so `os.open` raises an error if the file already exists.",
+   "cited": [
+    "django/core/files/storage/filesystem.py:121-128"
+   ],
+   "supported": "yes",
+   "reason": "The lines build open_flags with os.O_CREAT and os.O_EXCL (plus O_WRONLY and O_BINARY), and the comment says this makes os.open() raise OSError if the file already exists."
+  },
+  {
+   "id": "filename-taken",
+   "statement": 1,
+   "text": "When `_save` catches `FileExistsError`, it calls `self.get_available_name(name)` to get a new name and recomputes `full_path`. The enclosing `while True` loop then retries the save with that name.",
+   "cited": [
+    "django/core/files/storage/filesystem.py:109-110",
+    "django/core/files/storage/filesystem.py:151-157"
+   ],
+   "supported": "yes",
+   "reason": "Lines 151-154 show the FileExistsError handler calling self.get_available_name(name) and recomputing full_path via self.path(name), and lines 109-110 and 155-157 show the while True loop that breaks only on success, so the retry follows."
+  },
+  {
+   "id": "filename-taken",
+   "statement": 2,
+   "text": "If `_allow_overwrite` is set, `O_EXCL` is removed from the open flags. In that case an existing file is not treated as a conflict by this code path.",
+   "cited": [
+    "django/core/files/storage/filesystem.py:134-135"
+   ],
+   "supported": "partly",
+   "reason": "Lines 134-135 show that O_EXCL is cleared from open_flags when _allow_overwrite is set, but the claim that an existing file is then not treated as a conflict depends on the surrounding code (e.g. the FileExistsError handling and O_EXCL semantics), which is not visible here."
+  },
+  {
+   "id": "filename-taken",
+   "statement": 3,
+   "text": "`Storage.get_alternative_name` builds an alternative filename by adding an underscore and a random 7-character alphanumeric string before the file extension.",
+   "cited": [
+    "django/core/files/storage/base.py:67-73"
+   ],
+   "supported": "yes",
+   "reason": "The return statement formats file_root, an underscore, get_random_string(7), and file_ext, and the docstring confirms a 7-character alphanumeric string placed before the extension."
+  },
+  {
+   "id": "fixture-files-located",
+   "statement": 0,
+   "text": "`Command.find_fixtures` in loaddata.py locates fixture files for a label: it parses the label with `parse_name`, gets the directory list from `get_fixture_name_and_dirs`, and loops over each `fixture_dir` calling `find_fixture_files_in_dir`.",
+   "cited": [
+    "django/core/management/commands/loaddata.py:316-335"
+   ],
+   "supported": "yes",
+   "reason": "Lines 321, 325, and 328-331 show the label parsed with parse_name, the directories obtained from get_fixture_name_and_dirs, and a loop over each fixture_dir calling find_fixture_files_in_dir."
+  },
+  {
+   "id": "fixture-files-located",
+   "statement": 1,
+   "text": "`find_fixture_files_in_dir` does the on-disk lookup by name. It joins `fixture_dir` and `fixture_name`, globs `path + \"*\"`, and keeps candidates whose basename is in `targets`.",
+   "cited": [
+    "django/core/management/commands/loaddata.py:305-313"
+   ],
+   "supported": "yes",
+   "reason": "Lines 307-313 join fixture_dir and fixture_name, iterate glob.iglob(glob.escape(path) + \"*\"), and append only candidates whose basename is in targets, matching the statement (the glob escaping is a minor detail that doesn't contradict it)."
+  },
+  {
+   "id": "fixture-files-located",
+   "statement": 2,
+   "text": "`find_fixtures` raises `CommandError` if a single directory has more than one match, or if no fixture files are found at all. The special `READ_STDIN` label returns early without searching the disk.",
+   "cited": [
+    "django/core/management/commands/loaddata.py:318-319",
+    "django/core/management/commands/loaddata.py:343-351"
+   ],
+   "supported": "yes",
+   "reason": "Lines 343-347 raise CommandError for multiple matches in a directory, lines 350-351 raise it when no fixture files are found, and lines 318-319 return early for READ_STDIN before any search code."
+  },
+  {
+   "id": "fixture-files-located",
+   "statement": 3,
+   "text": "`Command.loaddata` calls `find_fixtures` for each label to check that fixtures exist, and `load_label` iterates over the results of `find_fixtures` to open and deserialize each file.",
+   "cited": [
+    "django/core/management/commands/loaddata.py:155-159",
+    "django/core/management/commands/loaddata.py:229-234"
+   ],
+   "supported": "partly",
+   "reason": "Lines 155-159 do call find_fixtures per label, but they stop at the first label that has fixtures, and lines 229-234 show load_label iterating the results and opening each file, but no deserialization appears in the cited lines."
+  },
+  {
+   "id": "flash-messages-cookie",
+   "statement": 0,
+   "text": "`CookieStorage._store` writes the messages to a cookie: it serializes them with `MessagePartSerializer().dumps`, encodes them with `_encode_parts`, and finally calls `self._update_cookie(encoded_data, response)`. It returns the list of messages that could not be stored.",
+   "cited": [
+    "django/contrib/messages/storage/cookie.py:130-141",
+    "django/contrib/messages/storage/cookie.py:172-173"
+   ],
+   "supported": "yes",
+   "reason": "Lines 140-141 show serialization via MessagePartSerializer().dumps and encoding via _encode_parts, and lines 172-173 show the call to self._update_cookie(encoded_data, response) and the return of unstored_messages, which the docstring describes as the messages that could not be stored."
+  },
+  {
+   "id": "flash-messages-cookie",
+   "statement": 1,
+   "text": "The size limit comes from `max_cookie_size`, set to 2048 on `CookieStorage`. `_store` only checks the size when `max_cookie_size` is truthy.",
+   "cited": [
+    "django/contrib/messages/storage/cookie.py:85-85",
+    "django/contrib/messages/storage/cookie.py:142-142"
+   ],
+   "supported": "yes",
+   "reason": "Line 85 sets max_cookie_size = 2048 on CookieStorage, and line 142 in _store is an `if self.max_cookie_size:` guard, which shows the check applies only when the value is truthy."
+  },
+  {
+   "id": "flash-messages-cookie",
+   "statement": 2,
+   "text": "When `is_too_large_for_cookie(encoded_data)` is true and `remove_oldest` is set, `bisect_keep_right` finds an index. The messages before it (`messages[:idx]`) become `unstored_messages`, and only `serialized_messages[idx:]` is re-encoded and stored.",
+   "cited": [
+    "django/contrib/messages/storage/cookie.py:156-163"
+   ],
+   "supported": "partly",
+   "reason": "The lines show bisect_keep_right giving idx, messages[:idx] assigned to unstored_messages, and serialized_messages[idx:] re-encoded into encoded_data, but the step that actually stores that data in the cookie is not in the cited lines."
+  },
+  {
+   "id": "flash-messages-cookie",
+   "statement": 3,
+   "text": "When `remove_oldest` is false, the `else` branch uses `bisect_keep_left` instead. The messages from the index onward (`messages[idx:]`) are left unstored, and only `serialized_messages[:idx]` is encoded into the cookie.",
+   "cited": [
+    "django/contrib/messages/storage/cookie.py:157-157",
+    "django/contrib/messages/storage/cookie.py:164-170"
+   ],
+   "supported": "yes",
+   "reason": "Line 157 tests `remove_oldest` and the `else` on line 164 runs `bisect_keep_left`, assigns `messages[idx:]` to `unstored_messages`, and encodes only `serialized_messages[:idx]`."
+  },
+  {
+   "id": "flash-messages-cookie",
+   "statement": 4,
+   "text": "The docstring says the `not_finished` sentinel is added when messages are dropped. On reading, `_get` checks whether the last message equals `self.not_finished`. If it does, `_get` pops it and returns `all_retrieved` as false.",
+   "cited": [
+    "django/contrib/messages/storage/cookie.py:135-137",
+    "django/contrib/messages/storage/cookie.py:103-107"
+   ],
+   "supported": "yes",
+   "reason": "Lines 135-137 say the not_finished sentinel is added when data exceeds max_cookie_size and messages are removed, and lines 103-107 show _get checking messages[-1] == self.not_finished, popping it, and returning all_retrieved as False."
+  },
+  {
+   "id": "foreign-key-read",
+   "statement": 0,
+   "text": "Reading a forward foreign key attribute goes through `ForwardManyToOneDescriptor.__get__`, which first tries `self.field.get_cached_value(instance)`; a `KeyError` means the related object is not loaded yet.",
+   "cited": [
+    "django/db/models/fields/related_descriptors.py:222-222",
+    "django/db/models/fields/related_descriptors.py:238-240"
+   ],
+   "supported": "yes",
+   "reason": "Line 222 defines `ForwardManyToOneDescriptor.__get__`, and lines 238-240 show a try of `self.field.get_cached_value(instance)` with an `except KeyError:` branch, which plainly means the object is not cached yet."
+  },
+  {
+   "id": "foreign-key-read",
+   "statement": 1,
+   "text": "On a cache miss it computes `has_value` (whether the local FK value is non-null) and, for multi-table inheritance, tries to take the value from a cached ancestor via `get_ancestor_link`.",
+   "cited": [
+    "django/db/models/fields/related_descriptors.py:241-255"
+   ],
+   "supported": "partly",
+   "reason": "The lines show has_value being computed and the ancestor link used to read the value from a cached ancestor, but the cache-miss condition (the enclosing try/except) is not in the cited lines."
+  },
+  {
+   "id": "foreign-key-read",
+   "statement": 2,
+   "text": "If `rel_obj` is still `None` and `has_value` is true, it calls `self.get_object(instance)` to load the related object.",
+   "cited": [
+    "django/db/models/fields/related_descriptors.py:256-257"
+   ],
+   "supported": "yes",
+   "reason": "Line 256 checks that rel_obj is None and has_value is truthy, and line 257 then calls self.get_object(instance) to fetch the related object, which is exactly what the statement says."
+  },
+  {
+   "id": "foreign-key-read",
+   "statement": 3,
+   "text": "`get_object` builds a queryset with `self.get_queryset(instance=instance)` and fetches the row with `qs.get(self.field.get_reverse_related_filter(instance))`.",
+   "cited": [
+    "django/db/models/fields/related_descriptors.py:217-220"
+   ],
+   "supported": "yes",
+   "reason": "Line 218 builds qs via self.get_queryset(instance=instance) and line 220 returns qs.get(self.field.get_reverse_related_filter(instance)), exactly as stated."
+  },
+  {
+   "id": "foreign-key-read",
+   "statement": 4,
+   "text": "After loading, for one-to-one relations (`not remote_field.multiple`) it caches the instance on the related object's reverse accessor, then stores the result with `self.field.set_cached_value(instance, rel_obj)`. If `rel_obj` is `None` and the field is not nullable, it raises `RelatedObjectDoesNotExist`; otherwise it returns `rel_obj`.",
+   "cited": [
+    "django/db/models/fields/related_descriptors.py:258-271"
+   ],
+   "supported": "yes",
+   "reason": "Lines 262-263 cache the instance on rel_obj for one-to-one relations, line 264 stores rel_obj on the instance, and lines 266-271 raise RelatedObjectDoesNotExist when rel_obj is None and the field is not null, otherwise returning rel_obj."
+  },
+  {
+   "id": "formset-how-many",
+   "statement": 0,
+   "text": "The count comes from the formset's `ManagementForm`, whose hidden `TOTAL_FORMS` and `INITIAL_FORMS` integer fields carry the number of forms the client submitted.",
+   "cited": [
+    "django/forms/formsets.py:35-36"
+   ],
+   "supported": "partly",
+   "reason": "Lines 35-36 show ManagementForm defining hidden integer TOTAL_FORMS and INITIAL_FORMS fields, but they do not show that the count is read from them or that they carry the number of forms the client submitted."
+  },
+  {
+   "id": "formset-how-many",
+   "statement": 1,
+   "text": "`ManagementForm.clean` defaults `TOTAL_FORM_COUNT` and `INITIAL_FORM_COUNT` to 0 in `cleaned_data`, because an invalid management form gives no way to know how many forms were submitted.",
+   "cited": [
+    "django/forms/formsets.py:43-49"
+   ],
+   "supported": "yes",
+   "reason": "The lines call setdefault(TOTAL_FORM_COUNT, 0) and setdefault(INITIAL_FORM_COUNT, 0) on cleaned_data, and the comment states the reason that an invalid management form leaves the number of submitted forms unknown."
+  },
+  {
+   "id": "formset-how-many",
+   "statement": 2,
+   "text": "`BaseFormSet.full_clean` checks `self.management_form.is_valid()`.",
+   "cited": [
+    "django/forms/formsets.py:410-410"
+   ],
+   "supported": "yes",
+   "reason": "Line 410 is `if not self.management_form.is_valid():`, which checks the management form's validity within full_clean as the statement says."
+  },
+  {
+   "id": "formset-how-many",
+   "statement": 3,
+   "text": "In `full_clean`, the check that raises `too_many_forms` reads `self.management_form.cleaned_data[TOTAL_FORM_COUNT]` and compares it with `self.absolute_max`.",
+   "cited": [
+    "django/forms/formsets.py:437-443"
+   ],
+   "supported": "yes",
+   "reason": "Lines 437-439 show `self.management_form.cleaned_data[TOTAL_FORM_COUNT] > self.absolute_max` as part of the condition guarding the raise of ValidationError with code `too_many_forms` at lines 440-443."
+  },
+  {
+   "id": "formset-how-many",
+   "statement": 4,
+   "text": "`full_clean` also calls `self.total_form_count()` for its `validate_max` and `validate_min` checks.",
+   "cited": [
+    "django/forms/formsets.py:434-436",
+    "django/forms/formsets.py:444-449"
+   ],
+   "supported": "yes",
+   "reason": "Line 436 calls self.total_form_count() in the validate_max condition, and line 446 calls it in the validate_min condition, both inside full_clean."
+  },
+  {
+   "id": "https-redirect",
+   "statement": 0,
+   "text": "`SecurityMiddleware.process_request` does the HTTP-to-HTTPS redirect. When `self.redirect` is set, the request is not secure, and the path matches none of the `self.redirect_exempt` patterns, it goes on to build a redirect response.",
+   "cited": [
+    "django/middleware/security.py:21-27"
+   ],
+   "supported": "partly",
+   "reason": "Lines 21-27 show the condition (redirect set, request not secure, path matches no exempt pattern), but the body that builds and returns the redirect response is not in the cited lines, so the redirect itself is only implied."
+  },
+  {
+   "id": "https-redirect",
+   "statement": 1,
+   "text": "It returns an `HttpResponsePermanentRedirect` to `https://` plus `self.redirect_host` (or `request.get_host()` if that is unset) plus `request.get_full_path()`.",
+   "cited": [
+    "django/middleware/security.py:28-31"
+   ],
+   "supported": "yes",
+   "reason": "Lines 28-31 pick `self.redirect_host or request.get_host()` and return an `HttpResponsePermanentRedirect` to `https://` + host + `request.get_full_path()`, which is exactly what the statement says."
+  },
+  {
+   "id": "https-redirect",
+   "statement": 2,
+   "text": "The \"not secure\" check is `HttpRequest.is_secure`, which returns whether `self.scheme == \"https\"`.",
+   "cited": [
+    "django/http/request.py:270-271"
+   ],
+   "supported": "yes",
+   "reason": "Lines 270-271 define HttpRequest.is_secure, which returns the result of self.scheme == \"https\"; the 'not secure' label is just a loose name for the inverse of this check."
+  },
+  {
+   "id": "https-redirect",
+   "statement": 3,
+   "text": "The `scheme` property checks `settings.SECURE_PROXY_SSL_HEADER` and otherwise falls back to `self._get_scheme()`.",
+   "cited": [
+    "django/http/request.py:254-268"
+   ],
+   "supported": "yes",
+   "reason": "Line 256 checks settings.SECURE_PROXY_SSL_HEADER, and line 268 returns self._get_scheme() when the setting is unset or the header is absent from META."
+  },
+  {
+   "id": "https-redirect",
+   "statement": 4,
+   "text": "`HttpResponsePermanentRedirect` is a subclass of `HttpResponseRedirectBase` with `status_code = 301`.",
+   "cited": [
+    "django/http/response.py:643-644"
+   ],
+   "supported": "yes",
+   "reason": "Line 643 declares the class inheriting from HttpResponseRedirectBase and line 644 sets status_code = 301, which is exactly what the statement says."
+  },
+  {
+   "id": "impact-django.contrib.auth.decorators.user_passes_test",
+   "statement": 0,
+   "text": "Library decorators `staff_member_required`, `login_required` and `permission_required.decorator` are built on `user_passes_test`. The first two pass a lambda test plus `login_url` and `redirect_field_name`; `permission_required.decorator` passes `check_perms` with `login_url` only and applies the result to `view_func`.",
+   "cited": [
+    "django/contrib/admin/views/decorators.py:12-15",
+    "django/contrib/auth/decorators.py:79-82",
+    "django/contrib/auth/decorators.py:134-134"
+   ],
+   "supported": "yes",
+   "reason": "Lines 12-15 and 79-82 show lambda tests passed with login_url and redirect_field_name to user_passes_test, and line 134 shows check_perms passed with only login_url and the result applied to view_func."
+  },
+  {
+   "id": "impact-django.contrib.auth.decorators.user_passes_test",
+   "statement": 1,
+   "text": "`user_passes_test` is imported by `django.contrib.admin.views.decorators`, `tests/decorators/tests.py` and `tests/urlpatterns_reverse/views.py`. Changing its name or location would break those imports.",
+   "cited": [
+    "django/contrib/admin/views/decorators.py:2-2",
+    "tests/decorators/tests.py:5-8",
+    "tests/urlpatterns_reverse/views.py:3-3"
+   ],
+   "supported": "yes",
+   "reason": "All three cited lines import `user_passes_test` from `django.contrib.auth.decorators` in the named files, so renaming or moving it would break those imports."
+  },
+  {
+   "id": "impact-django.contrib.auth.decorators.user_passes_test",
+   "statement": 2,
+   "text": "The `urlpatterns_reverse` view `login_required_view` uses `user_passes_test` as a decorator. It passes a lambda test and a `login_url` of `reverse_lazy(\"some-login-page\")`.",
+   "cited": [
+    "tests/urlpatterns_reverse/views.py:50-53"
+   ],
+   "supported": "yes",
+   "reason": "Lines 50-53 show `login_required_view` decorated with `@user_passes_test`, given a lambda `lambda u: u.is_authenticated` and `login_url=reverse_lazy(\"some-login-page\")`."
+  },
+  {
+   "id": "impact-django.contrib.auth.decorators.user_passes_test",
+   "statement": 3,
+   "text": "Tests in `UserPassesTestDecoratorTest` rely on the decorator working on both sync and async views, and with sync and async test functions. They check that wrapping a sync view is not a coroutine function and wrapping an async view is.",
+   "cited": [
+    "tests/auth_tests/test_decorators.py:346-347",
+    "tests/auth_tests/test_decorators.py:353-354",
+    "tests/auth_tests/test_decorators.py:379-381",
+    "tests/auth_tests/test_decorators.py:398-400",
+    "tests/auth_tests/test_decorators.py:415-417"
+   ],
+   "supported": "yes",
+   "reason": "Lines 346-347 assert a wrapped sync view is not a coroutine function, lines 353-354 assert a wrapped async view is, and the decorator is applied with sync/async test functions on sync/async views at lines 379-417."
+  },
+  {
+   "id": "impact-django.contrib.auth.decorators.user_passes_test",
+   "statement": 4,
+   "text": "`test_user_passes_test_composition` applies `user_passes_test` twice to the same callback, so it depends on the returned decorator being stackable.",
+   "cited": [
+    "tests/decorators/tests.py:104-105"
+   ],
+   "supported": "yes",
+   "reason": "Lines 104-105 show user_passes_test(test1) and then user_passes_test(test2) each applied to the same callback variable, wrapping the result of the first, which means the decorator output is being stacked."
+  },
+  {
+   "id": "impact-django.contrib.gis.gdal.geometries.OGRGeometry.wkb",
+   "statement": 0,
+   "text": "`wkb` is a property that returns a `memoryview` over a buffer filled by `to_wkb` (or `to_iso_wkb` when `is_measured`).",
+   "cited": [
+    "django/contrib/gis/gdal/geometries.py:396-397",
+    "django/contrib/gis/gdal/geometries.py:409-412"
+   ],
+   "supported": "yes",
+   "reason": "Line 396-397 shows `wkb` is a property, line 409 picks `to_iso_wkb` when `self.is_measured` else `to_wkb`, line 410 fills `buf`, and line 412 returns a `memoryview` of the string at the buffer."
+  },
+  {
+   "id": "impact-django.contrib.gis.gdal.geometries.OGRGeometry.wkb",
+   "statement": 1,
+   "text": "Inside `OGRGeometry`, `__getstate__` wraps `self.wkb` in `bytes(...)` and `_geos_ptr` passes `self.wkb` to `GEOSGeometry._from_wkb`.",
+   "cited": [
+    "django/contrib/gis/gdal/geometries.py:140-140",
+    "django/contrib/gis/gdal/geometries.py:355-358"
+   ],
+   "supported": "yes",
+   "reason": "Line 140 returns `bytes(self.wkb)` as part of the state tuple, and line 358 calls `GEOSGeometry._from_wkb(self.wkb)`, which matches both claims."
+  },
+  {
+   "id": "impact-django.contrib.gis.gdal.geometries.OGRGeometry.wkb",
+   "statement": 2,
+   "text": "The `hex` property passes `self.wkb` to `b2a_hex(...)` and uppercases the result.",
+   "cited": [
+    "django/contrib/gis/gdal/geometries.py:372-375"
+   ],
+   "supported": "yes",
+   "reason": "Line 375 returns `b2a_hex(self.wkb).upper()`, which passes `self.wkb` to `b2a_hex` and uppercases the result."
+  },
+  {
+   "id": "impact-django.contrib.gis.gdal.geometries.OGRGeometry.wkb",
+   "statement": 3,
+   "text": "Tests call `.hex()` on the value of `wkb`, and `test_wkb` also passes it back into the `OGRGeometry` constructor.",
+   "cited": [
+    "tests/gis_tests/gdal_tests/test_geom.py:111-114",
+    "tests/gis_tests/gdal_tests/test_geom.py:813-813",
+    "tests/gis_tests/gdal_tests/test_geom.py:852-856"
+   ],
+   "supported": "yes",
+   "reason": "Line 112 calls wkb.hex(), lines 813 and 853 call g.wkb.hex() and geom.wkb.hex(), and line 114 in test_wkb passes wkb to OGRGeometry()."
+  },
+  {
+   "id": "impact-django.db.migrations.operations.models.RenameIndex.state_forwards",
+   "statement": 0,
+   "text": "All the shown dependents are tests in `OperationTests` that call `operation.state_forwards(app_label, new_state)` directly. Most pass a state made with `project_state.clone()` and then use the resulting `new_state`.",
+   "cited": [
+    "tests/migrations/test_operations.py:3780-3781",
+    "tests/migrations/test_operations.py:3831-3832",
+    "tests/migrations/test_operations.py:3851-3852"
+   ],
+   "supported": "yes",
+   "reason": "All three cited lines are in OperationTests methods and each calls operation.state_forwards(app_label, new_state) on a state from project_state.clone(); \"most\" understates that it is all three, but this does not contradict the claim."
+  },
+  {
+   "id": "impact-django.db.migrations.operations.models.RenameIndex.state_forwards",
+   "statement": 1,
+   "text": "Two tests build the operation with `old_fields` (`test_rename_index_unknown_unnamed_index` and `test_rename_index_unnamed_index_with_unique_index`). They go through the `old_fields` branch of `state_forwards`, which calls `state.add_index` and `state.remove_model_options`.",
+   "cited": [
+    "tests/migrations/test_operations.py:3829-3832",
+    "tests/migrations/test_operations.py:3849-3852",
+    "django/db/migrations/operations/models.py:1039-1050"
+   ],
+   "supported": "yes",
+   "reason": "Both test snippets pass old_fields to the operation and call state_forwards, and the cited state_forwards code under `if self.old_fields:` calls state.add_index and state.remove_model_options."
+  },
+  {
+   "id": "impact-django.db.migrations.operations.models.RenameIndex.state_forwards",
+   "statement": 2,
+   "text": "`test_rename_index_state_forwards` builds the operation with `old_name` and then checks the cloned model state. It expects `new_model._meta.indexes[0].name` to be `\"new_pony_pink_idx\"`, so it relies on the `else` branch calling `state.rename_index`.",
+   "cited": [
+    "tests/migrations/test_operations.py:3887-3893",
+    "django/db/migrations/operations/models.py:1051-1054"
+   ],
+   "supported": "partly",
+   "reason": "The test lines show old_name being used, the new index name being asserted, and the model object being replaced, and the else branch does call state.rename_index, but the if condition is not shown, so it cannot be seen that old_name takes the else branch."
+  },
+  {
+   "id": "impact-django.db.migrations.operations.models.RenameIndex.state_forwards",
+   "statement": 3,
+   "text": "In the unnamed-index-with-unique-index test, the `new_state` that `state_forwards` is called with is then passed, together with `project_state`, to `operation.database_forwards`.",
+   "cited": [
+    "tests/migrations/test_operations.py:3851-3855"
+   ],
+   "supported": "yes",
+   "reason": "Line 3852 calls operation.state_forwards(app_label, new_state), and line 3855 passes project_state and new_state to operation.database_forwards along with app_label and editor."
+  },
+  {
+   "id": "impact-django.db.models.base.ModelStateFieldsCacheDescriptor",
+   "statement": 0,
+   "text": "`ModelState` instantiates `ModelStateFieldsCacheDescriptor()` and assigns it to the class attribute `fields_cache`, so it relies on the class being constructible with no arguments and usable as a descriptor.",
+   "cited": [
+    "django/db/models/base.py:456-456"
+   ],
+   "supported": "partly",
+   "reason": "Line 456 shows `fields_cache = ModelStateFieldsCacheDescriptor()` as a class attribute, so the no-argument instantiation and assignment are visible, but nothing in the line shows that the class implements the descriptor protocol (e.g. `__get__`), and the enclosing `ModelState` class is not visible either."
+  },
+  {
+   "id": "impact-django.db.models.base.ModelStateFieldsCacheDescriptor",
+   "statement": 1,
+   "text": "The test module `model_regress.test_state` imports `ModelStateFieldsCacheDescriptor` alongside `ModelState`.",
+   "cited": [
+    "tests/model_regress/test_state.py:1-1"
+   ],
+   "supported": "yes",
+   "reason": "Line 1 is `from django.db.models.base import ModelState, ModelStateFieldsCacheDescriptor`, which imports both names together in the test module."
+  },
+  {
+   "id": "impact-django.db.models.base.ModelStateFieldsCacheDescriptor",
+   "statement": 2,
+   "text": "`test_fields_cache_descriptor` asserts that `ModelState.fields_cache` is an instance of `ModelStateFieldsCacheDescriptor`, so it depends on the class's identity and on `ModelState` still using it for `fields_cache`.",
+   "cited": [
+    "tests/model_regress/test_state.py:6-7"
+   ],
+   "supported": "yes",
+   "reason": "Line 7 uses assertIsInstance to check that ModelState.fields_cache is a ModelStateFieldsCacheDescriptor, so the test depends on that class and on ModelState still using it for fields_cache."
+  },
+  {
+   "id": "impact-django.db.models.fields.SlugField",
+   "statement": 0,
+   "text": "`LayerMapping` references `models.SlugField` as a key in its field-type mapping, pairing it with `OFTString`. It relies on the class identity as a dictionary key, not on any instance.",
+   "cited": [
+    "django/contrib/gis/utils/layermapping.py:84-86"
+   ],
+   "supported": "yes",
+   "reason": "Line 85 shows `models.SlugField: OFTString,` as a dict entry using the class itself as the key, paired with OFTString; the enclosing dict is not fully visible but the entry form clearly shows a class used as key, not an instance."
+  },
+  {
+   "id": "impact-django.db.models.fields.SlugField",
+   "statement": 1,
+   "text": "Many test models instantiate `models.SlugField()` as a model field, with no arguments or only simple ones such as `unique`, `null` or `blank`. Examples are `TaggedItem`, `PrePopulatedPost`, `Article`, `Author` and `Book`.",
+   "cited": [
+    "tests/admin_filters/models.py:75-76",
+    "tests/admin_views/models.py:492-495",
+    "tests/contenttypes_tests/models.py:21-23",
+    "tests/generic_views/models.py:22-24",
+    "tests/generic_views/models.py:41-43",
+    "tests/lookup/models.py:32-32"
+   ],
+   "supported": "yes",
+   "reason": "The cited lines show `models.SlugField()` with no arguments on TaggedItem, PrePopulatedPost, contenttypes Article, Author and Book, and `SlugField(unique=True, blank=True, null=True)` on lookup Article, matching the statement."
+  },
+  {
+   "id": "impact-django.db.models.fields.SlugField",
+   "statement": 2,
+   "text": "Some dependents pass constructor options to `SlugField`, so they rely on those keyword arguments being accepted. These include `max_length`, `db_index`, `allow_unicode`, `null` with `default`, and `unique`.",
+   "cited": [
+    "tests/admin_views/models.py:806-806",
+    "tests/admin_views/models.py:849-849",
+    "tests/admin_views/models.py:862-863",
+    "tests/bulk_create/models.py:134-134",
+    "tests/expressions_case/models.py:34-34",
+    "tests/lookup/models.py:32-32"
+   ],
+   "supported": "yes",
+   "reason": "The cited lines show SlugField called with max_length (806, 862-863), db_index=False (806), allow_unicode=True (849), null=True with default (134), and unique=True (32), covering every option the statement lists."
+  },
+  {
+   "id": "impact-django.db.models.fields.SlugField",
+   "statement": 3,
+   "text": "Migration files and migration tests construct `models.SlugField(null=True)` or `models.SlugField(null=False)`, both as a `\"slug\"` entry in a migration's field list and in model definitions.",
+   "cited": [
+    "tests/migrations/test_migrations/0001_initial.py:13-13",
+    "tests/migrations/test_migrations_conflict/0001_initial.py:11-11",
+    "tests/migrations/migrations_test_apps/migrated_unapplied_app/models.py:7-7",
+    "tests/migrations/test_commands.py:1942-1942"
+   ],
+   "supported": "yes",
+   "reason": "The lines show `models.SlugField(null=True)` as a \"slug\" field entry in two migration files, as a model attribute in OtherAuthor, and `models.SlugField(null=False)` as a model attribute in a test's Author class."
+  },
+  {
+   "id": "impact-django.db.models.fields.SlugField",
+   "statement": 4,
+   "text": "`test_slug_field` creates a `models.SlugField()` and calls `deconstruct()` on it. It asserts that the returned path is `django.db.models.SlugField` and that `args` is empty, so it depends on the class's deconstruction output.",
+   "cited": [
+    "tests/field_deconstruction/tests.py:615-619"
+   ],
+   "supported": "yes",
+   "reason": "Lines 616-619 create models.SlugField(), call deconstruct(), assert path equals \"django.db.models.SlugField\" and args equals [], which matches the statement."
+  },
+  {
+   "id": "impact-django.http.multipartparser.LazyStream.unget",
+   "statement": 0,
+   "text": "The one direct dependent shown is the `parts` generator inside `LazyStream.read`. When a chunk is longer than the `remaining` bytes it needs, it emits the first `remaining` bytes and calls `self.unget` with the rest, so it relies on `unget` to push the surplus back onto the stream.",
+   "cited": [
+    "django/http/multipartparser.py:462-465"
+   ],
+   "supported": "partly",
+   "reason": "Lines 462-465 show the slice, the `self.unget(chunk[remaining:])` call and the yield, but they do not show the enclosing `parts` generator or `LazyStream.read` (only the symbol label does), nor the condition that the chunk is longer than `remaining`, nor what `unget` does to push the surplus back."
+  },
+  {
+   "id": "impact-django.http.multipartparser.LazyStream.unget",
+   "statement": 1,
+   "text": "That call depends on `unget` putting the bytes back at the front of the stream. It prepends them to `_leftover`, moves `position` back by `len(bytes)`, and returns early when `bytes` is empty. A change to this behaviour would alter what `read` yields next.",
+   "cited": [
+    "django/http/multipartparser.py:497-508"
+   ],
+   "supported": "yes",
+   "reason": "Lines 504-508 return early on empty bytes, subtract len(bytes) from position, and prepend bytes to _leftover, and the docstring says future read() calls return those bytes first."
+  },
+  {
+   "id": "impact-django.template.smartif.IfParser.parse",
+   "statement": 0,
+   "text": "The template tag `do_if` calls `.parse()` on a `TemplateIfParser` built from the tag's split bits and uses the returned value as the `condition` for the first branch of the `if` tag.",
+   "cited": [
+    "django/template/defaulttags.py:960-963"
+   ],
+   "supported": "yes",
+   "reason": "Line 960 takes the split bits, line 961 builds TemplateIfParser(parser, bits) and calls .parse() to get `condition`, and line 963 puts it first in conditions_nodelists paired with the nodelist for the first branch."
+  },
+  {
+   "id": "impact-django.template.smartif.IfParser.parse",
+   "statement": 1,
+   "text": "The tests `test_not` and `test_or` call `IfParser(...).parse()` and rely on the returned expression's `repr` and its `eval({})` result.",
+   "cited": [
+    "tests/template_tests/test_smartif.py:14-16",
+    "tests/template_tests/test_smartif.py:21-23"
+   ],
+   "supported": "yes",
+   "reason": "Both tests call IfParser(...).parse(), assert on repr(var) with an expected string, and assert on var.eval({}) being true, which is exactly what the statement says."
+  },
+  {
+   "id": "impact-django.template.smartif.IfParser.parse",
+   "statement": 2,
+   "text": "`assertCalcEqual` calls `IfParser(tokens).parse().eval({})` and compares the result to an expected value, so it depends on `parse` returning an object with an `eval` method.",
+   "cited": [
+    "tests/template_tests/test_smartif.py:7-8"
+   ],
+   "supported": "yes",
+   "reason": "Line 8 shows assertEqual comparing expected to IfParser(tokens).parse().eval({}), which necessarily relies on parse() returning an object with an eval method."
+  },
+  {
+   "id": "impact-django.template.smartif.IfParser.parse",
+   "statement": 3,
+   "text": "`test_precedence` takes the `repr` of the `parse()` result to check how `==`, `and` and `or` group, so it depends on the shape of the returned tree.",
+   "cited": [
+    "tests/template_tests/test_smartif.py:53-56"
+   ],
+   "supported": "yes",
+   "reason": "The lines assert that repr(IfParser([1, \"==\", 2, \"and\", 3, \"or\", 4]).parse()) equals a nested prefix string showing == binding tighter than and, and and tighter than or, so the test depends on the tree's shape."
+  },
+  {
+   "id": "insert-or-update",
+   "statement": 0,
+   "text": "The choice is made in `Model._save_table`: when a primary key is set and the save is not a forced insert, it builds `values` and tries `self._do_update(...)`.",
+   "cited": [
+    "django/db/models/base.py:1118-1131"
+   ],
+   "supported": "yes",
+   "reason": "Lines 1118-1131 show the `if pk_set and not force_insert:` branch that builds `values` from the non-pk fields and then calls `self._do_update(...)`, which is exactly what the statement describes."
+  },
+  {
+   "id": "insert-or-update",
+   "statement": 1,
+   "text": "If the update affected no rows (`updated` is falsy), `_save_table` falls through to `self._do_insert(...)`. It returns `updated`, so the caller can tell which happened.",
+   "cited": [
+    "django/db/models/base.py:1136-1136",
+    "django/db/models/base.py:1160-1162",
+    "django/db/models/base.py:1166-1166"
+   ],
+   "supported": "yes",
+   "reason": "Line 1136 gates the insert on `not updated`, the deeper-indented `_do_insert` call at 1160-1162 sits inside that block, and line 1166 returns `updated`, so the caller can tell whether an update or an insert happened."
+  },
+  {
+   "id": "insert-or-update",
+   "statement": 2,
+   "text": "Forcing an update that touches no rows raises `DatabaseError`, as does `update_fields` with no rows affected. `force_update` or `update_fields` without a primary key raises `ValueError`.",
+   "cited": [
+    "django/db/models/base.py:1102-1103",
+    "django/db/models/base.py:1132-1135"
+   ],
+   "supported": "yes",
+   "reason": "Lines 1132-1135 raise DatabaseError when force_update or update_fields is set and no rows were updated, and lines 1102-1103 raise ValueError when force_update or update_fields is used with no primary key set."
+  },
+  {
+   "id": "insert-or-update",
+   "statement": 3,
+   "text": "`_save_table` sets `force_insert = True`, skipping the UPDATE attempt, when the instance is being added (`self._state.adding`) and the primary key has a `default` or `db_default`.",
+   "cited": [
+    "django/db/models/base.py:1106-1116"
+   ],
+   "supported": "partly",
+   "reason": "The lines show force_insert set to True when self._state.adding is true and the pk has a default or db_default, but they do not show the UPDATE being skipped, and the statement leaves out the extra conditions (not raw, not force_insert, not force_update)."
+  },
+  {
+   "id": "insert-or-update",
+   "statement": 4,
+   "text": "`Model.save` validates the flags (`force_insert` cannot be combined with `force_update` or `update_fields`) and passes them to `save_base`. `save_base` then calls `_save_table` with `force_insert or parent_inserted` and `force_update`, and uses `created=(not updated)` for the `post_save` signal.",
+   "cited": [
+    "django/db/models/base.py:850-851",
+    "django/db/models/base.py:891-896",
+    "django/db/models/base.py:997-1004",
+    "django/db/models/base.py:1012-1019"
+   ],
+   "supported": "yes",
+   "reason": "Lines 850-851 show the ValueError for force_insert combined with force_update or update_fields, 891-896 show save passing flags to save_base, 997-1004 show _save_table called with force_insert or parent_inserted and force_update, and 1015 shows created=(not updated) in post_save."
+  },
+  {
+   "id": "joins-for-relations",
+   "statement": 0,
+   "text": "`Query.setup_joins` is where the joins for following a chain of field names across models are computed. Its docstring says it computes the necessary table joins for the passage through the fields given in `names`, starting from `opts` and `alias`.",
+   "cited": [
+    "django/db/models/sql/query.py:1812-1824"
+   ],
+   "supported": "yes",
+   "reason": "The cited signature and docstring say setup_joins computes the necessary table joins for the passage through the fields in 'names', starting from the table given by 'opts' and the 'alias', which is what the statement claims."
+  },
+  {
+   "id": "joins-for-relations",
+   "statement": 1,
+   "text": "It resolves the names to a join path by calling `self.names_to_path` with progressively shorter prefixes of `names`. Whatever trailing names cannot be resolved as fields are kept as `transforms`.",
+   "cited": [
+    "django/db/models/sql/query.py:1861-1880"
+   ],
+   "supported": "yes",
+   "reason": "The loop runs pivot from len(names) down to 1, calls names_to_path on names[:pivot], and on success sets transforms = names[pivot:] (the unresolved trailing names), with FieldError handled by retrying shorter prefixes."
+  },
+  {
+   "id": "joins-for-relations",
+   "statement": 2,
+   "text": "For each `join` in the resulting `path`, it builds a `self.join_class` connection from `opts.db_table`, the parent `alias`, the `join.join_field`, and a nullability flag. It then passes that to `self.join(...)` and appends the returned alias to `joins`.",
+   "cited": [
+    "django/db/models/sql/query.py:1901-1924"
+   ],
+   "supported": "yes",
+   "reason": "Lines 1913-1924 build a join_class connection from opts.db_table, alias, join.join_field and nullable, pass it to self.join(), and append the returned alias to joins; the extra args (table_alias, INNER, filtered_relation) are omitted but not contradicted."
+  },
+  {
+   "id": "joins-for-relations",
+   "statement": 3,
+   "text": "`setup_joins` returns a `JoinInfo` holding the final field, targets, `opts`, `joins`, `path` and the transformer.",
+   "cited": [
+    "django/db/models/sql/query.py:1925-1925"
+   ],
+   "supported": "yes",
+   "reason": "Line 1925 returns JoinInfo(final_field, targets, opts, joins, path, final_transformer) from setup_joins, matching the listed contents (final_transformer read as the transformer)."
+  },
+  {
+   "id": "joins-for-relations",
+   "statement": 4,
+   "text": "`Query.join` is the helper that either reuses an existing alias found in `alias_map` or creates a new alias and stores the join in `alias_map`.",
+   "cited": [
+    "django/db/models/sql/query.py:1110-1136"
+   ],
+   "supported": "yes",
+   "reason": "The lines show reuse of an existing alias from alias_map matching the join (returning it after ref_alias), otherwise creating a new alias via table_alias and storing the join in alias_map[alias]."
+  },
+  {
+   "id": "language-chosen",
+   "statement": 0,
+   "text": "`get_language_from_request` in `trans_real.py` picks the language. Only when `check_path` is true does it first call `get_language_from_path(request.path_info)` and return that language code if one is found.",
+   "cited": [
+    "django/utils/translation/trans_real.py:562-575"
+   ],
+   "supported": "yes",
+   "reason": "Lines 572-575 show that when check_path is true, it calls get_language_from_path(request.path_info) and returns lang_code if it is not None, and the docstring confirms this step is skipped otherwise."
+  },
+  {
+   "id": "language-chosen",
+   "statement": 1,
+   "text": "Next it reads the cookie named by `settings.LANGUAGE_COOKIE_NAME`. It returns that value if it is in `get_languages()` and passes `check_for_language`. Otherwise it tries `get_supported_language_variant(lang_code)` on the cookie value and ignores a `LookupError`.",
+   "cited": [
+    "django/utils/translation/trans_real.py:577-588"
+   ],
+   "supported": "yes",
+   "reason": "Lines 577-588 read the cookie via settings.LANGUAGE_COOKIE_NAME, return it if it is in get_languages() and passes check_for_language, otherwise call get_supported_language_variant(lang_code) and swallow LookupError with pass."
+  },
+  {
+   "id": "language-chosen",
+   "statement": 2,
+   "text": "Then it reads `HTTP_ACCEPT_LANGUAGE` from `request.META` and loops over the entries from `parse_accept_lang_header`. It stops at `*`, skips entries that don't match `language_code_re`, and returns the first one for which `get_supported_language_variant` succeeds.",
+   "cited": [
+    "django/utils/translation/trans_real.py:590-601"
+   ],
+   "supported": "yes",
+   "reason": "Lines 590-601 read HTTP_ACCEPT_LANGUAGE from request.META, loop over parse_accept_lang_header entries, break on '*', continue when language_code_re doesn't match, and return the first get_supported_language_variant result that doesn't raise LookupError."
+  },
+  {
+   "id": "language-chosen",
+   "statement": 3,
+   "text": "If nothing matched, it falls back to `settings.LANGUAGE_CODE`, via `get_supported_language_variant` or, on `LookupError`, the raw setting value.",
+   "cited": [
+    "django/utils/translation/trans_real.py:603-606"
+   ],
+   "supported": "yes",
+   "reason": "Lines 603-606 try get_supported_language_variant(settings.LANGUAGE_CODE) and on LookupError return settings.LANGUAGE_CODE raw, matching the statement; the 'if nothing matched' context is implied by this being the final fallback."
+  },
+  {
+   "id": "language-chosen",
+   "statement": 4,
+   "text": "`parse_accept_lang_header` only parses the header if it is at most `LANGUAGE_CODE_MAX_LENGTH` long. Otherwise it parses up to the last comma before that limit, or returns an empty tuple. `_parse_accept_lang_header` returns the (lang, q-value) pairs sorted by q, highest first.",
+   "cited": [
+    "django/utils/translation/trans_real.py:634-655",
+    "django/utils/translation/trans_real.py:629-631"
+   ],
+   "supported": "yes",
+   "reason": "Lines 644-655 show the length check, the parse up to the last comma before the limit, and the empty-tuple fallback; lines 629-631 show (lang, priority) pairs sorted by priority in reverse and returned as a tuple."
+  },
+  {
+   "id": "lookup-split",
+   "statement": 0,
+   "text": "`Query.names_to_path` does the resolving. It takes the already-split `names` and walks them, looking each one up with `opts.get_field(name)`.",
+   "cited": [
+    "django/db/models/sql/query.py:1696-1696",
+    "django/db/models/sql/query.py:1712-1722"
+   ],
+   "supported": "yes",
+   "reason": "The signature takes `names`, line 1712 loops over each name, and line 1722 looks it up with `opts.get_field(name)`; whether `names` is already split is just what the parameter implies."
+  },
+  {
+   "id": "lookup-split",
+   "statement": 1,
+   "text": "When a name is not a field, `names_to_path` steps `pos` back and breaks out of the loop. It raises `FieldError` instead if `pos == -1` or `fail_on_missing` is set.",
+   "cited": [
+    "django/db/models/sql/query.py:1756-1772"
+   ],
+   "supported": "yes",
+   "reason": "Lines 1759-1772 decrement pos, raise FieldError when pos == -1 or fail_on_missing is true, and otherwise break."
+  },
+  {
+   "id": "lookup-split",
+   "statement": 2,
+   "text": "`names_to_path` returns the join path, final field and targets, plus the leftover names `names[pos + 1 :]`. Its docstring says these leftovers are likely transforms and the final lookup.",
+   "cited": [
+    "django/db/models/sql/query.py:1706-1709",
+    "django/db/models/sql/query.py:1810-1810"
+   ],
+   "supported": "yes",
+   "reason": "The docstring (lines 1706-1709) describes returning PathInfo list, final field, target, and names not found (likely transforms and the final lookup), and line 1810 returns path, final_field, targets, names[pos + 1 :]."
+  },
+  {
+   "id": "lookup-split",
+   "statement": 3,
+   "text": "The admin's `construct_search` does its own split with `field_name.split(LOOKUP_SEP)`. It follows relations through `get_field`, and returns `field_name` unchanged if a trailing part is a valid lookup on the previous field.",
+   "cited": [
+    "django/contrib/admin/options.py:1187-1198"
+   ],
+   "supported": "yes",
+   "reason": "Line 1187 splits on LOOKUP_SEP, line 1194 calls opts.get_field for each part, and lines 1195-1198 return field_name unchanged when FieldDoesNotExist is raised and prev_field has a lookup matching path_part."
+  },
+  {
+   "id": "lookup-split",
+   "statement": 4,
+   "text": "Otherwise `construct_search` returns the field name with a case-insensitive contains lookup suffix appended.",
+   "cited": [
+    "django/contrib/admin/options.py:1204-1205"
+   ],
+   "supported": "yes",
+   "reason": "Line 1205 returns \"%s__icontains\" % field_name, which appends the case-insensitive contains lookup suffix to the field name, and the comment on line 1204 confirms this is the fallback case."
+  },
+  {
+   "id": "loop-tag",
+   "statement": 0,
+   "text": "`ForNode.render` renders the `for` tag. It resolves `self.sequence`, renders `self.nodelist_empty` when there are no values, and otherwise renders each node of `self.nodelist_loop` for every item. The pieces are joined with `mark_safe(\"\".join(nodelist))`.",
+   "cited": [
+    "django/template/defaulttags.py:188-201",
+    "django/template/defaulttags.py:242-243",
+    "django/template/defaulttags.py:250-250"
+   ],
+   "supported": "partly",
+   "reason": "The lines show the sequence being resolved, the empty nodelist being rendered when there are no values, the nodes of nodelist_loop being rendered, and the mark_safe join, but the outer loop over each item (lines 202-241) is not cited, so 'for every item' cannot be seen."
+  },
+  {
+   "id": "loop-tag",
+   "statement": 1,
+   "text": "Inside `ForNode.render`, a `forloop` dict is put in the context with `parentloop` set to the enclosing `forloop` (or `{}` if there is none).",
+   "cited": [
+    "django/template/defaulttags.py:189-192",
+    "django/template/defaulttags.py:209-209"
+   ],
+   "supported": "yes",
+   "reason": "Lines 189-192 set parentloop to the existing context['forloop'] or {} if absent, and line 209 assigns context['forloop'] = {'parentloop': parentloop}, matching the statement."
+  },
+  {
+   "id": "loop-tag",
+   "statement": 2,
+   "text": "On each iteration the counters are updated: `counter0` is `i`, `counter` is `i + 1`, `revcounter` is `len_values - i`, and `revcounter0` is `len_values - i - 1`. `first` is `i == 0` and `last` is `i == len_values - 1`.",
+   "cited": [
+    "django/template/defaulttags.py:210-219"
+   ],
+   "supported": "yes",
+   "reason": "Lines 212-219 inside the for loop over enumerate(values) assign exactly these values to counter0, counter, revcounter, revcounter0, first, and last."
+  },
+  {
+   "id": "loop-tag",
+   "statement": 3,
+   "text": "The loop variable(s) are set per item. With multiple loop variables the item is unpacked via `dict(zip(self.loopvars, item))` and `context.update`, and a `ValueError` is raised if the counts differ. With one loop variable, `context[self.loopvars[0]] = item` is used.",
+   "cited": [
+    "django/template/defaulttags.py:222-240"
+   ],
+   "supported": "yes",
+   "reason": "Lines 222-240 show the unpack branch building dict(zip(self.loopvars, item)) and calling context.update, raising ValueError when num_loopvars != len_item, and the else branch assigning context[self.loopvars[0]] = item."
+  },
+  {
+   "id": "loop-tag",
+   "statement": 4,
+   "text": "The tag is parsed by `do_for`, registered as `for`, which builds and returns a `ForNode` with `loopvars`, `sequence`, `is_reversed`, `nodelist_loop` and `nodelist_empty`. The docstring lists the `forloop` variables.",
+   "cited": [
+    "django/template/defaulttags.py:776-777",
+    "django/template/defaulttags.py:822-837",
+    "django/template/defaulttags.py:874-874"
+   ],
+   "supported": "yes",
+   "reason": "Line 776-777 register `do_for` as the `for` tag, line 874 returns a `ForNode` built from `loopvars`, `sequence`, `is_reversed`, `nodelist_loop` and `nodelist_empty`, and lines 822-837 of the docstring list the `forloop` variables."
+  },
+  {
+   "id": "middleware-chain",
+   "statement": 0,
+   "text": "The middleware stack is assembled in `BaseHandler.load_middleware`, which walks `settings.MIDDLEWARE` in reverse, imports each class with `import_string`, and wraps the current `handler` with it.",
+   "cited": [
+    "django/core/handlers/base.py:26-26",
+    "django/core/handlers/base.py:39-40",
+    "django/core/handlers/base.py:61-61",
+    "django/core/handlers/base.py:95-96"
+   ],
+   "supported": "yes",
+   "reason": "The lines show load_middleware iterating reversed(settings.MIDDLEWARE), importing each path with import_string, instantiating it with the adapted handler (middleware(adapted_handler)), and reassigning handler to the wrapped instance via convert_exception_to_response."
+  },
+  {
+   "id": "middleware-chain",
+   "statement": 1,
+   "text": "Each middleware is instantiated with an adapted handler. If it raises `MiddlewareNotUsed`, it is skipped and the handler is left unchanged.",
+   "cited": [
+    "django/core/handlers/base.py:52-70"
+   ],
+   "supported": "yes",
+   "reason": "Line 61 instantiates the middleware with adapted_handler, and the MiddlewareNotUsed except branch (lines 62-68) logs only in DEBUG then continues, while handler is reassigned to adapted_handler only in the else branch (line 70), so on skip it stays unchanged."
+  },
+  {
+   "id": "middleware-chain",
+   "statement": 2,
+   "text": "While building the chain, `load_middleware` also collects `process_view`, `process_template_response` and `process_exception` methods into `_view_middleware`, `_template_response_middleware` and `_exception_middleware`.",
+   "cited": [
+    "django/core/handlers/base.py:77-93"
+   ],
+   "supported": "yes",
+   "reason": "The lines show hasattr checks for each of the three hooks and each is adapted and added to the matching list (_view_middleware, _template_response_middleware, _exception_middleware), within load_middleware."
+  },
+  {
+   "id": "middleware-chain",
+   "statement": 3,
+   "text": "The finished chain is stored in `self._middleware_chain` only at the end, and that attribute doubles as the flag marking initialization as complete.",
+   "cited": [
+    "django/core/handlers/base.py:98-102"
+   ],
+   "supported": "yes",
+   "reason": "The comment on lines 100-101 says the assignment happens only when initialization is complete and the attribute is used as the completion flag, and line 102 assigns the handler to `self._middleware_chain`."
+  },
+  {
+   "id": "middleware-chain",
+   "statement": 4,
+   "text": "In the test client, `ClientHandler.__call__` calls `self.load_middleware()` if `_middleware_chain` is `None`, and `AsyncClientHandler.__call__` does the same with `is_async=True`.",
+   "cited": [
+    "django/test/client.py:172-173",
+    "django/test/client.py:223-224"
+   ],
+   "supported": "yes",
+   "reason": "Lines 172-173 show ClientHandler.__call__ calling self.load_middleware() when _middleware_chain is None, and lines 223-224 show AsyncClientHandler.__call__ doing the same with is_async=True."
+  },
+  {
+   "id": "migration-branches",
+   "statement": 0,
+   "text": "`MigrationLoader.detect_conflicts` spots them: it walks `self.graph.leaf_nodes()`, marks an app as conflicting when a second leaf for the same `app_label` appears, and returns a dict of conflicting app labels to sorted migration names.",
+   "cited": [
+    "django/db/migrations/loader.py:338-352"
+   ],
+   "supported": "yes",
+   "reason": "The code iterates self.graph.leaf_nodes(), adds an app_label to conflicting_apps when it was already in seen_apps, and returns a dict mapping each conflicting app label to sorted(seen_apps[app_label])."
+  },
+  {
+   "id": "migration-branches",
+   "statement": 1,
+   "text": "`MigrationGraph.leaf_nodes` supplies the leaves it checks: nodes with no children in their own app. Its docstring notes that having more than one per app is technically an error.",
+   "cited": [
+    "django/db/migrations/graph.py:253-267"
+   ],
+   "supported": "yes",
+   "reason": "Lines 263-267 collect nodes whose children are all in other apps (no child with the same app label) and return them sorted, and the docstring on lines 257-259 says more than one leaf per app is technically an error."
+  },
+  {
+   "id": "migration-branches",
+   "statement": 2,
+   "text": "`migrate`'s `Command.handle` calls `executor.loader.detect_conflicts()` and raises a `CommandError` about conflicting migrations if any are found.",
+   "cited": [
+    "django/core/management/commands/migrate.py:125-134"
+   ],
+   "supported": "yes",
+   "reason": "Line 125 calls executor.loader.detect_conflicts(), and lines 126-134 raise a CommandError about conflicting migrations (multiple leaf nodes) when conflicts is truthy."
+  },
+  {
+   "id": "migration-branches",
+   "statement": 3,
+   "text": "`makemigrations`'s `Command.handle` also calls `loader.detect_conflicts()`. It filters the result to the requested `app_labels`, raises a `CommandError` unless `--merge` was given, and calls `handle_merge` when merging.",
+   "cited": [
+    "django/core/management/commands/makemigrations.py:167-196"
+   ],
+   "supported": "yes",
+   "reason": "Lines 167-196 show detect_conflicts() being called, the result filtered by app_labels, a CommandError raised when conflicts exist and not self.merge, and handle_merge called when merging with conflicts."
+  },
+  {
+   "id": "migration-graph",
+   "statement": 0,
+   "text": "`MigrationLoader.build_graph` builds the migration dependency graph from both disk and database. It begins by calling `self.load_disk()`.",
+   "cited": [
+    "django/db/migrations/loader.py:222-229"
+   ],
+   "supported": "yes",
+   "reason": "The docstring says the graph is built from both disk and database, and the first executable line after the comment is `self.load_disk()`, so the statement is shown."
+  },
+  {
+   "id": "migration-graph",
+   "statement": 1,
+   "text": "The applied records come from `MigrationRecorder(self.connection).applied_migrations()`, or are an empty dict when `self.connection` is `None`.",
+   "cited": [
+    "django/db/migrations/loader.py:230-235"
+   ],
+   "supported": "yes",
+   "reason": "Lines 231-235 show that applied_migrations is set to {} when self.connection is None, and otherwise to MigrationRecorder(self.connection).applied_migrations()."
+  },
+  {
+   "id": "migration-graph",
+   "statement": 2,
+   "text": "It creates a fresh `MigrationGraph` and adds a node for every entry in `self.disk_migrations`, noting any migration with `replaces` in `self.replacements`.",
+   "cited": [
+    "django/db/migrations/loader.py:238-244"
+   ],
+   "supported": "yes",
+   "reason": "Lines 238-244 create a new MigrationGraph, add a node for each item in self.disk_migrations, and store migrations with non-empty `replaces` in self.replacements keyed by their key."
+  },
+  {
+   "id": "migration-graph",
+   "statement": 3,
+   "text": "Edges are added in two passes: `add_internal_dependencies` for each migration first, then `add_external_dependencies`.",
+   "cited": [
+    "django/db/migrations/loader.py:245-250"
+   ],
+   "supported": "yes",
+   "reason": "Lines 245-247 loop over all disk migrations calling add_internal_dependencies, then lines 249-250 loop again calling add_external_dependencies, with a comment confirming the ordering."
+  },
+  {
+   "id": "migration-graph",
+   "statement": 4,
+   "text": "If `self.replace_migrations` is set, squashed (replacing) migrations are handled using the applied status of their `replaces` targets, via `remove_replaced_nodes` or `remove_replacement_node`. The graph is then checked with `validate_consistency()` and `ensure_not_cyclic()`.",
+   "cited": [
+    "django/db/migrations/loader.py:252-273",
+    "django/db/migrations/loader.py:275-276",
+    "django/db/migrations/loader.py:305-305"
+   ],
+   "supported": "yes",
+   "reason": "Lines 252-273 show replacing migrations handled by the applied status of their `replaces` targets via `remove_replaced_nodes` or `remove_replacement_node`, and lines 276 and 305 show `validate_consistency()` and `ensure_not_cyclic()` called on the graph afterward."
+  },
+  {
+   "id": "migration-run-and-record",
+   "statement": 0,
+   "text": "`MigrationExecutor.apply_migration` is where a single migration is run forwards and recorded. Unless it is faked, it opens `self.connection.schema_editor(...)` and calls `migration.apply(state, schema_editor)`.",
+   "cited": [
+    "django/db/migrations/executor.py:239-255"
+   ],
+   "supported": "partly",
+   "reason": "Lines 250-255 show the non-faked path opening `self.connection.schema_editor(...)` and calling `migration.apply(state, schema_editor)`, but the recording step is not in the cited lines; only the `migration_recorded = False` flag is visible."
+  },
+  {
+   "id": "migration-run-and-record",
+   "statement": 1,
+   "text": "If the schema editor has no `deferred_sql`, `record_migration(migration)` is called inside the `with` block and `migration_recorded` is set to True. Otherwise, or when the migration is faked, the `if not migration_recorded` branch records it after the block.",
+   "cited": [
+    "django/db/migrations/executor.py:256-260"
+   ],
+   "supported": "partly",
+   "reason": "Lines 256-260 show that record_migration is called and migration_recorded set to True when deferred_sql is empty, and that the fallback records it otherwise. The `with` line, the `migration_recorded = False` initialisation and any fake handling are not in the cited lines, so the faked-migration claim cannot be verified."
+  },
+  {
+   "id": "migration-run-and-record",
+   "statement": 2,
+   "text": "`Migration.apply` does the forwards run itself. For each operation it calls `operation.state_forwards` and then `operation.database_forwards` (wrapped in `atomic` when needed), and it returns the resulting `project_state`.",
+   "cited": [
+    "django/db/migrations/migration.py:94-94",
+    "django/db/migrations/migration.py:103-103",
+    "django/db/migrations/migration.py:118-134",
+    "django/db/migrations/migration.py:137-137"
+   ],
+   "supported": "yes",
+   "reason": "The cited lines show the loop over operations, the state_forwards call, database_forwards called either inside atomic(...) or directly depending on the atomic condition, and the return of project_state."
+  },
+  {
+   "id": "migration-run-and-record",
+   "statement": 3,
+   "text": "`_migrate_all_forwards` calls `apply_migration` for each migration in the plan, and `migrate` calls `_migrate_all_forwards` when the plan is all forwards.",
+   "cited": [
+    "django/db/migrations/executor.py:167-169",
+    "django/db/migrations/executor.py:131-137"
+   ],
+   "supported": "partly",
+   "reason": "Lines 131-137 show `migrate` calling `_migrate_all_forwards` under `elif all_forwards`, and line 167 shows an `apply_migration` call, but the loop or condition that makes it run for each migration in the plan is not in the cited lines."
+  },
+  {
+   "id": "model-changes-detected",
+   "statement": 0,
+   "text": "The comparison is done in the `MigrationAutodetector`. In `generate_created_models`, new models are found as the set difference between `self.new_model_keys` / `self.new_unmanaged_keys` and the old keys. The model definitions come from `self.to_state`.",
+   "cited": [
+    "django/db/migrations/autodetector.py:644-652"
+   ],
+   "supported": "yes",
+   "reason": "Lines 644-646 compute added models as the set difference of new_model_keys and new_unmanaged_keys against old_model_keys | old_unmanaged_keys, and line 652 reads each model state from self.to_state.models; the class and method names come from the cited symbol."
+  },
+  {
+   "id": "model-changes-detected",
+   "statement": 1,
+   "text": "`generate_created_models` also reads `self.from_state` when it looks at the base models' old fields, so the autodetector compares a `from_state` against a `to_state`.",
+   "cited": [
+    "django/db/migrations/autodetector.py:693-698"
+   ],
+   "supported": "yes",
+   "reason": "The lines fetch the base model's old state from `self.from_state.models` and its new state from `self.to_state.models`, so both states are read for the base models, which is the comparison the statement describes."
+  },
+  {
+   "id": "model-changes-detected",
+   "statement": 2,
+   "text": "`MigrationGraph.make_state` builds the state described by existing migrations. It creates a `ProjectState` and calls `mutate_state` on each node in the plan.",
+   "cited": [
+    "django/db/migrations/graph.py:326-330"
+   ],
+   "supported": "yes",
+   "reason": "The lines generate a plan, create a ProjectState with real_apps, call mutate_state on self.nodes[node] for each node in the plan, and return the resulting state, which matches the statement."
+  },
+  {
+   "id": "model-changes-detected",
+   "statement": 3,
+   "text": "`ProjectState.from_apps` builds a `ProjectState` from an `Apps` registry by calling `ModelState.from_model` on each model.",
+   "cited": [
+    "django/db/migrations/state.py:567-574"
+   ],
+   "supported": "yes",
+   "reason": "The lines show from_apps looping over apps.get_models(include_swapped=True), calling ModelState.from_model on each model, and returning cls(app_models), which matches the statement."
+  },
+  {
+   "id": "model-class-creation",
+   "statement": 0,
+   "text": "Model fields are collected in `ModelBase.__new__`. It loops over `attrs`: any object for which `_has_contribute_to_class(obj)` is true goes into `contributable_attrs`, and the rest go into `new_attrs`.",
+   "cited": [
+    "django/db/models/base.py:95-95",
+    "django/db/models/base.py:114-119"
+   ],
+   "supported": "yes",
+   "reason": "Lines 114-119 show the loop over attrs.items() that puts objects passing _has_contribute_to_class into contributable_attrs and all others into new_attrs, inside ModelBase.__new__."
+  },
+  {
+   "id": "model-class-creation",
+   "statement": 1,
+   "text": "Only `new_attrs` is passed to `super_new` when the class is created; the `contributable_attrs` are not part of that call.",
+   "cited": [
+    "django/db/models/base.py:114-120"
+   ],
+   "supported": "yes",
+   "reason": "Lines 115-119 put attributes with contribute_to_class into contributable_attrs and all others into new_attrs, and line 120 calls super_new with only new_attrs, so contributable_attrs is not passed."
+  },
+  {
+   "id": "model-class-creation",
+   "statement": 2,
+   "text": "After `_meta` is added, each collected attribute is attached to the class with `new_class.add_to_class(obj_name, obj)`.",
+   "cited": [
+    "django/db/models/base.py:143-143",
+    "django/db/models/base.py:191-194"
+   ],
+   "supported": "yes",
+   "reason": "Line 143 adds `_meta` to the class, and lines 193-194 later loop over `contributable_attrs` calling `new_class.add_to_class(obj_name, obj)` for each, matching the statement's ordering and mechanism."
+  },
+  {
+   "id": "model-class-creation",
+   "statement": 3,
+   "text": "After the attachment, `ModelBase.__new__` builds `field_names` from `_meta.local_fields`, `local_many_to_many` and `private_fields`.",
+   "cited": [
+    "django/db/models/base.py:196-202"
+   ],
+   "supported": "partly",
+   "reason": "Lines 196-202 show field_names built from local_fields, local_many_to_many and private_fields, but 'After the attachment' refers to an earlier step (attaching fields/contributing to class) that is not visible in these lines."
+  },
+  {
+   "id": "naive-datetime-zone",
+   "statement": 0,
+   "text": "`make_aware` in `django/utils/timezone.py` is the core function that gives a naive datetime a time zone. It defaults to `get_current_timezone()`, raises `ValueError` if the value is already aware, and returns `value.replace(tzinfo=timezone)`.",
+   "cited": [
+    "django/utils/timezone.py:237-245"
+   ],
+   "supported": "yes",
+   "reason": "The lines show the default to get_current_timezone() when timezone is None, the ValueError raised when is_aware(value) is true, and the return of value.replace(tzinfo=timezone); calling it the 'core function' is just a descriptive gloss consistent with the docstring."
+  },
+  {
+   "id": "naive-datetime-zone",
+   "statement": 1,
+   "text": "`DateTimeField.get_prep_value` calls `timezone.make_aware` with the default time zone when `USE_TZ` is on and the value is naive, after emitting a `RuntimeWarning`.",
+   "cited": [
+    "django/db/models/fields/__init__.py:1654-1657",
+    "django/db/models/fields/__init__.py:1665-1672"
+   ],
+   "supported": "yes",
+   "reason": "Line 1657 checks USE_TZ and timezone.is_naive(value), lines 1665-1669 emit a RuntimeWarning, and lines 1670-1671 call make_aware with the default timezone, in that order."
+  },
+  {
+   "id": "naive-datetime-zone",
+   "statement": 2,
+   "text": "`DateTimeField.to_python` makes a `datetime.date` value aware with `timezone.make_aware` using the default time zone, when `USE_TZ` is set.",
+   "cited": [
+    "django/db/models/fields/__init__.py:1595-1597",
+    "django/db/models/fields/__init__.py:1611-1613"
+   ],
+   "supported": "yes",
+   "reason": "Line 1595 enters the datetime.date branch, line 1597 checks settings.USE_TZ, and the deeper-indented lines 1611-1612 fetch the default time zone and call timezone.make_aware with it, though lines 1598-1610 in between are not shown."
+  },
+  {
+   "id": "naive-datetime-zone",
+   "statement": 3,
+   "text": "`from_current_timezone` in `django/forms/utils.py` makes naive form input aware in the current time zone via `timezone.make_aware`. It raises a `ValidationError` if the time is ambiguous or non-existent.",
+   "cited": [
+    "django/forms/utils.py:218-223",
+    "django/forms/utils.py:224-225"
+   ],
+   "supported": "yes",
+   "reason": "Line 218 checks for a naive value when USE_TZ is on, line 223 calls make_aware with the current timezone, and lines 221-225 raise ValueError for ambiguous or imaginary times, which the except clause turns into a ValidationError."
+  },
+  {
+   "id": "naive-datetime-zone",
+   "statement": 4,
+   "text": "The `do_timezone` template filter makes a naive datetime aware using the default time zone with `timezone.make_aware`, and returns an empty string if that fails.",
+   "cited": [
+    "django/templatetags/tz.py:53-58"
+   ],
+   "supported": "yes",
+   "reason": "Lines 53-55 make a naive value aware with timezone.make_aware and the default time zone, and the except Exception at lines 57-58 returns \"\" on any failure."
+  },
+  {
+   "id": "order-by-clause",
+   "statement": 0,
+   "text": "`SQLCompiler._order_by_pairs` decides which ordering list applies: `extra_order_by` first, then `order_by`, then `meta.ordering` when `default_ordering` is on, otherwise an empty list.",
+   "cited": [
+    "django/db/models/sql/compiler.py:316-327"
+   ],
+   "supported": "yes",
+   "reason": "Lines 317-327 check extra_order_by first, then use order_by (when default_ordering is off or order_by is set), then meta.ordering, and otherwise fall back to an empty list."
+  },
+  {
+   "id": "order-by-clause",
+   "statement": 1,
+   "text": "`_order_by_pairs` turns string entries into `OrderBy` expressions: `\"?\"` becomes `OrderBy(Random())`, and names are split into column and direction with `get_order_dir`. Names that match a select entry or an annotation are turned into references or annotation expressions.",
+   "cited": [
+    "django/db/models/sql/compiler.py:373-378",
+    "django/db/models/sql/compiler.py:380-413"
+   ],
+   "supported": "yes",
+   "reason": "Lines 373-378 show \"?\" yielding OrderBy(Random()) and get_order_dir splitting the name into column and direction; lines 380-413 show select matches yielding OrderBy(select_ref) and annotation matches yielding OrderBy(expr) (or F(ref) for combined queries)."
+  },
+  {
+   "id": "order-by-clause",
+   "statement": 2,
+   "text": "`SQLCompiler.get_order_by` consumes `_order_by_pairs()`, resolves each expression against the query, and compiles it to `(sql, params)`. It skips duplicates and returns a list of `(resolved, (sql, params, is_ref))` tuples.",
+   "cited": [
+    "django/db/models/sql/compiler.py:459-471",
+    "django/db/models/sql/compiler.py:507-518"
+   ],
+   "supported": "yes",
+   "reason": "The lines show the loop over `_order_by_pairs()`, `resolve_expression(self.query, ...)`, `self.compile(resolved)` giving `(sql, params)`, a `seen` check that skips duplicates, and the returned list of `(resolved, (sql, params, is_ref))` tuples."
+  },
+  {
+   "id": "order-by-clause",
+   "statement": 3,
+   "text": "For combined queries (union etc.), `get_order_by` rewrites order-by terms to refer to selected columns by alias. If a term is not selected, it adds a `__orderbycol` column to the select and to each combined query.",
+   "cited": [
+    "django/db/models/sql/compiler.py:472-506"
+   ],
+   "supported": "yes",
+   "reason": "Lines 472-506 show that for combinator queries an order-by term matching a selected expression is rewritten to a Ref to its alias, and an unmatched term gets a `__orderbycol{N}` annotation added to each combined query and a select column added to the main query (raising DatabaseError if a combined query used values())."
+  },
+  {
+   "id": "order-by-clause",
+   "statement": 4,
+   "text": "The ORDER BY items come from `QuerySet.order_by()`, which clears existing ordering and calls `Query.add_ordering(*field_names)`. `add_ordering` validates the items and appends them to `self.order_by`, or sets `default_ordering = False` when called with no arguments.",
+   "cited": [
+    "django/db/models/query.py:1695-1702",
+    "django/db/models/sql/query.py:2228-2262"
+   ],
+   "supported": "yes",
+   "reason": "order_by() clears ordering via clear_ordering and calls add_ordering(*field_names), and add_ordering validates items, appends to self.order_by when given items, and sets default_ordering = False when called with none."
+  },
+  {
+   "id": "order-by-clause",
+   "statement": 5,
+   "text": "`SQLCompiler.as_sql` calls `self.pre_sql_setup(...)`, which returns `order_by` along with `extra_select` and `group_by`. The excerpt does not show `pre_sql_setup`'s body or the later lines where the `ORDER BY` clause is added to the SQL. In the qualify branch, `get_qualify_sql` calls `get_order_by()` and appends `ORDER BY` itself.",
+   "cited": [
+    "django/db/models/sql/compiler.py:747-749",
+    "django/db/models/sql/compiler.py:684-690",
+    "django/db/models/sql/compiler.py:727-733"
+   ],
+   "supported": "yes",
+   "reason": "Lines 747-749 show as_sql unpacking extra_select, order_by, group_by from pre_sql_setup, and lines 684 and 733 show get_qualify_sql calling get_order_by() and extending the result with ORDER BY, while the statement itself concedes that pre_sql_setup's body is not shown."
+  },
+  {
+   "id": "page-from-cache",
+   "statement": 0,
+   "text": "`FetchFromCacheMiddleware.process_request` is where a cached page is served in the request phase: it looks up the cache and, on a hit, returns the cached `response` directly.",
+   "cited": [
+    "django/middleware/cache.py:151-155",
+    "django/middleware/cache.py:186-188"
+   ],
+   "supported": "yes",
+   "reason": "The docstring says process_request checks whether the page is cached and returns the cached version, and lines 186-188 show a cache hit returning `response` directly after setting `_cache_update_cache = False`; the lookup itself is not shown, but is clear from the docstring and the hit comment."
+  },
+  {
+   "id": "page-from-cache",
+   "statement": 1,
+   "text": "It only checks for GET and HEAD requests. For other methods it sets `_cache_update_cache` to False and returns None.",
+   "cited": [
+    "django/middleware/cache.py:156-158"
+   ],
+   "supported": "yes",
+   "reason": "Lines 156-158 show that for methods not in (\"GET\", \"HEAD\"), the code sets request._cache_update_cache = False and returns None, skipping the cache check."
+  },
+  {
+   "id": "page-from-cache",
+   "statement": 2,
+   "text": "The lookup builds a key with `get_cache_key` and calls `self.cache.get(cache_key)`. If there is no key or no cached response, it sets `_cache_update_cache` to True and returns None, so the request goes on to the view.",
+   "cited": [
+    "django/middleware/cache.py:161-165",
+    "django/middleware/cache.py:173-175"
+   ],
+   "supported": "yes",
+   "reason": "Lines 161-165 show the key built via get_cache_key and self.cache.get(cache_key); lines 162-164 and 173-175 show _cache_update_cache set to True and None returned in both the no-key and no-response cases, and returning None from middleware means processing continues to the view."
+  },
+  {
+   "id": "page-from-cache",
+   "statement": 3,
+   "text": "The docs describe `FetchFromCacheMiddleware` as the request-phase middleware that fetches a page from the cache, and it must be the last in `MIDDLEWARE` so it is called last during the request phase.",
+   "cited": [
+    "django/middleware/cache.py:133-140"
+   ],
+   "supported": "yes",
+   "reason": "The docstring on lines 134-140 states it is request-phase middleware that fetches a page from the cache and must be last in MIDDLEWARE so it is called last during the request phase."
+  },
+  {
+   "id": "page-from-cache",
+   "statement": 4,
+   "text": "The `cache_page` decorator gets the same behaviour per view by wrapping `CacheMiddleware` with `decorator_from_middleware_with_args`.",
+   "cited": [
+    "django/views/decorators/cache.py:10-10",
+    "django/views/decorators/cache.py:24-28"
+   ],
+   "supported": "yes",
+   "reason": "Lines 24-28 show cache_page returning decorator_from_middleware_with_args(CacheMiddleware) called with the timeout, cache alias and key prefix, which is the wrapping the statement describes."
+  },
+  {
+   "id": "password-too-short",
+   "statement": 0,
+   "text": "`MinimumLengthValidator.validate` rejects a password shorter than `self.min_length` by raising a `ValidationError` with code `password_too_short`.",
+   "cited": [
+    "django/contrib/auth/password_validation.py:107-119"
+   ],
+   "supported": "yes",
+   "reason": "Line 108 checks len(password) < self.min_length and lines 109-117 raise a ValidationError with code=\"password_too_short\"."
+  },
+  {
+   "id": "password-too-short",
+   "statement": 1,
+   "text": "`MinimumLengthValidator.get_help_text` produces the matching help message saying the password must contain at least `min_length` characters.",
+   "cited": [
+    "django/contrib/auth/password_validation.py:121-126"
+   ],
+   "supported": "yes",
+   "reason": "The method uses ngettext to choose singular or plural text saying the password must contain at least %(min_length)d character(s), and substitutes self.min_length into it."
+  },
+  {
+   "id": "password-too-short",
+   "statement": 2,
+   "text": "The `clean` method of the set-password form calls `validate_password_for_user` on `new_password2`.",
+   "cited": [
+    "django/contrib/auth/forms.py:479-482"
+   ],
+   "supported": "yes",
+   "reason": "Line 481 shows `clean` calling `self.validate_password_for_user(self.user, \"new_password2\")`, so the call and the `new_password2` field argument are both visible."
+  },
+  {
+   "id": "password-too-short",
+   "statement": 3,
+   "text": "When the `createsuperuser` command prompts for a password, it calls `validate_password` and writes out any `ValidationError` messages.",
+   "cited": [
+    "django/contrib/auth/management/commands/createsuperuser.py:184-187"
+   ],
+   "supported": "yes",
+   "reason": "The lines call validate_password on the entered password (password2) with a fake user instance, catch ValidationError, and write the joined error messages to stderr, which matches the statement."
+  },
+  {
+   "id": "queryset-evaluated",
+   "statement": 0,
+   "text": "`QuerySet.__iter__` is the entry point. It calls `self._fetch_all()` and then returns an iterator over `self._result_cache`, so the rows are read from the cache that `_fetch_all()` is expected to fill.",
+   "cited": [
+    "django/db/models/query.py:385-385",
+    "django/db/models/query.py:400-401"
+   ],
+   "supported": "yes",
+   "reason": "Line 385 defines `__iter__`, and lines 400-401 call `self._fetch_all()` then return `iter(self._result_cache)`, which matches the statement; the cache being filled by `_fetch_all()` is only stated as an expectation, which the call order plainly implies."
+  },
+  {
+   "id": "queryset-evaluated",
+   "statement": 1,
+   "text": "The docstring of `QuerySet.__iter__` describes three nested iterators: `sql.compiler.execute_sql()` fetches rows in chunks with `cursor.fetchmany()`, `sql.compiler.results_iter()` yields one row at a time, and `self.iterator()` turns the rows into model objects.",
+   "cited": [
+    "django/db/models/query.py:386-399"
+   ],
+   "supported": "yes",
+   "reason": "The cited docstring lists exactly these three nested iterators: execute_sql() returning chunks via cursor.fetchmany(), results_iter() returning one row at a time, and self.iterator() turning rows into model objects."
+  },
+  {
+   "id": "queryset-evaluated",
+   "statement": 2,
+   "text": "`Prefetch.__getstate__` sets `_result_cache = []` on a chained copy of the queryset. It does this to prevent the queryset from being evaluated, which shows `_result_cache` is the attribute that holds evaluated rows.",
+   "cited": [
+    "django/db/models/query.py:2220-2223"
+   ],
+   "supported": "yes",
+   "reason": "Line 2220 chains the queryset into a copy, line 2222 sets `_result_cache = []` on it with the comment 'Prevent the QuerySet from being evaluated', which plainly implies `_result_cache` holds evaluated rows."
+  },
+  {
+   "id": "reset-email-recipients",
+   "statement": 0,
+   "text": "`PasswordResetForm.save` sends a reset email to each user returned by `self.get_users(email)`, using the address in the form's cleaned `email` field.",
+   "cited": [
+    "django/contrib/auth/forms.py:435-435",
+    "django/contrib/auth/forms.py:443-444",
+    "django/contrib/auth/forms.py:455-461"
+   ],
+   "supported": "partly",
+   "reason": "The loop over self.get_users(email) with a send_mail call per user is visible, but the recipient is user_email taken from getattr(user, email_field_name), not the cleaned email, which is only used to look up the users."
+  },
+  {
+   "id": "reset-email-recipients",
+   "statement": 1,
+   "text": "`PasswordResetForm.get_users` first filters `UserModel._default_manager` to users whose email field matches the address case-insensitively (`__iexact`) and who have `is_active` set to `True`.",
+   "cited": [
+    "django/contrib/auth/forms.py:398-398",
+    "django/contrib/auth/forms.py:405-411"
+   ],
+   "supported": "yes",
+   "reason": "Lines 405-411 show UserModel._default_manager.filter with \"<email_field>__iexact\": email and \"is_active\": True, which matches the statement's case-insensitive email and active-user filtering."
+  },
+  {
+   "id": "reset-email-recipients",
+   "statement": 2,
+   "text": "Of those active users, `get_users` yields only the ones for whom `has_usable_password()` is true and `_unicode_ci_compare(email, getattr(u, email_field_name))` passes. Inactive users and users with unusable passwords are therefore not sent a reset email.",
+   "cited": [
+    "django/contrib/auth/forms.py:412-417"
+   ],
+   "supported": "partly",
+   "reason": "The lines show the generator filtering on has_usable_password() and _unicode_ci_compare, but active_users is defined outside the cited lines, so the exclusion of inactive users and the claim that no reset email is sent (done elsewhere) cannot be seen here."
+  },
+  {
+   "id": "reset-email-recipients",
+   "statement": 3,
+   "text": "Several accounts can share one email address, since `save` loops over every user that `get_users` returns and sends each one a separate email.",
+   "cited": [
+    "django/contrib/auth/forms.py:443-461"
+   ],
+   "supported": "partly",
+   "reason": "The lines show save looping over every user from get_users and sending each a separate email with its own token, but they do not show that several accounts can share one email address, since get_users's matching logic is not cited."
+  },
+  {
+   "id": "session-cleanup",
+   "statement": 0,
+   "text": "The database session backend deletes expired rows in `SessionStore.clear_expired`, a classmethod that filters the session model with `expire_date__lt=timezone.now()` and calls `delete()`.",
+   "cited": [
+    "django/contrib/sessions/backends/db.py:190-192"
+   ],
+   "supported": "yes",
+   "reason": "Lines 190-192 show a classmethod clear_expired that filters the session model with expire_date__lt=timezone.now() and calls delete(), exactly as stated."
+  },
+  {
+   "id": "session-cleanup",
+   "statement": 1,
+   "text": "The async counterpart `SessionStore.aclear_expired` in the same backend applies the same `expire_date__lt=timezone.now()` filter and awaits `adelete()`.",
+   "cited": [
+    "django/contrib/sessions/backends/db.py:194-198"
+   ],
+   "supported": "partly",
+   "reason": "The lines show aclear_expired filtering on expire_date__lt=timezone.now() and awaiting adelete(), but the 'same' comparison with the sync clear_expired is not visible because the sync method is not cited."
+  },
+  {
+   "id": "session-cookie-out",
+   "statement": 0,
+   "text": "The session cookie is attached to the outgoing response in `SessionMiddleware.process_response`, which calls `response.set_cookie` with `settings.SESSION_COOKIE_NAME` and `request.session.session_key`, plus the max-age, expires, domain, path, secure, httponly and samesite options.",
+   "cited": [
+    "django/contrib/sessions/middleware.py:66-76"
+   ],
+   "supported": "yes",
+   "reason": "The cited lines show response.set_cookie called with SESSION_COOKIE_NAME, request.session.session_key, and max_age, expires, domain, path, secure, httponly and samesite, and the symbol is process_response."
+  },
+  {
+   "id": "session-cookie-out",
+   "statement": 1,
+   "text": "The cookie is only set when the session was modified or `SESSION_SAVE_EVERY_REQUEST` is on and the session is not empty, and only when the response `status_code` is below 500, after `request.session.save()` is called.",
+   "cited": [
+    "django/contrib/sessions/middleware.py:47-47",
+    "django/contrib/sessions/middleware.py:57-59"
+   ],
+   "supported": "partly",
+   "reason": "The lines show the condition `(modified or SESSION_SAVE_EVERY_REQUEST) and not empty`, the `status_code < 500` check and the `request.session.save()` call, but no `set_cookie` call appears, so they do not show that the cookie is set after the save."
+  },
+  {
+   "id": "session-cookie-out",
+   "statement": 2,
+   "text": "If the session is empty and the cookie was sent by the client, `process_response` instead calls `response.delete_cookie` for `settings.SESSION_COOKIE_NAME`.",
+   "cited": [
+    "django/contrib/sessions/middleware.py:36-42"
+   ],
+   "supported": "yes",
+   "reason": "Line 36 checks that the session cookie name is in request.COOKIES and that `empty` is true, and lines 37-42 then call response.delete_cookie with settings.SESSION_COOKIE_NAME."
+  },
+  {
+   "id": "session-on-sign-in",
+   "statement": 0,
+   "text": "The user's id is written into the session in `login`, which sets `request.session[SESSION_KEY]` to `user._meta.pk.value_to_string(user)`, so it is stored as a string.",
+   "cited": [
+    "django/contrib/auth/__init__.py:146-146"
+   ],
+   "supported": "yes",
+   "reason": "Line 146 assigns request.session[SESSION_KEY] the result of user._meta.pk.value_to_string(user), which serializes the primary key to a string, matching the statement."
+  },
+  {
+   "id": "session-on-sign-in",
+   "statement": 1,
+   "text": "On the same path, `login` also stores the backend path under `BACKEND_SESSION_KEY` and the session auth hash under `HASH_SESSION_KEY`.",
+   "cited": [
+    "django/contrib/auth/__init__.py:147-148"
+   ],
+   "supported": "yes",
+   "reason": "Line 147 stores `backend` under `BACKEND_SESSION_KEY` and line 148 stores `session_auth_hash` under `HASH_SESSION_KEY` in the session, as the statement says; the citation is labeled as `login`, and 'backend path' is a plain reading of the `backend` value."
+  },
+  {
+   "id": "session-on-sign-in",
+   "statement": 2,
+   "text": "Before writing the id, `login` either flushes the session if it belongs to a different user or a different auth hash, or calls `cycle_key()` if no `SESSION_KEY` is present.",
+   "cited": [
+    "django/contrib/auth/__init__.py:114-126"
+   ],
+   "supported": "partly",
+   "reason": "Lines 114-126 show the flush on a different user or auth hash and the `cycle_key()` call when `SESSION_KEY` is absent, but the code that writes the id afterwards is not in the cited lines, so \"before writing the id\" cannot be confirmed."
+  },
+  {
+   "id": "session-on-sign-in",
+   "statement": 3,
+   "text": "On reads, `_get_user_session_key` converts the stored string back with `get_user_model()._meta.pk.to_python(request.session[SESSION_KEY])`.",
+   "cited": [
+    "django/contrib/auth/__init__.py:59-62"
+   ],
+   "supported": "yes",
+   "reason": "Line 62 returns get_user_model()._meta.pk.to_python(request.session[SESSION_KEY]), and the comment on lines 60-61 says the stored value is a string that must be converted back on access."
+  },
+  {
+   "id": "settings-first-load",
+   "statement": 0,
+   "text": "`LazySettings._setup` reads the `DJANGO_SETTINGS_MODULE` environment variable (via `ENVIRONMENT_VARIABLE`) with `os.environ.get`, and raises `ImproperlyConfigured` if it is not set.",
+   "cited": [
+    "django/conf/__init__.py:58-66",
+    "django/conf/__init__.py:22-22"
+   ],
+   "supported": "yes",
+   "reason": "Line 58 reads os.environ.get(ENVIRONMENT_VARIABLE), line 22 defines that constant as \"DJANGO_SETTINGS_MODULE\", and lines 59-66 raise ImproperlyConfigured when the value is empty or unset."
+  },
+  {
+   "id": "settings-first-load",
+   "statement": 1,
+   "text": "When the variable is set, `_setup` loads the settings by assigning `self._wrapped = Settings(settings_module)`.",
+   "cited": [
+    "django/conf/__init__.py:68-68"
+   ],
+   "supported": "partly",
+   "reason": "Line 68 shows `self._wrapped = Settings(settings_module)`, which is the loading step, but the cited line does not show the 'when the variable is set' condition or where `settings_module` comes from (the environment variable lookup).\u201d}</br>Correction: output must be valid JSON only.</br>{"
+  },
+  {
+   "id": "settings-first-load",
+   "statement": 2,
+   "text": "The `_setup` docstring says it is used the first time settings are needed, if settings have not been configured manually. The global `settings` object is a `LazySettings()` instance.",
+   "cited": [
+    "django/conf/__init__.py:52-57",
+    "django/conf/__init__.py:272-272"
+   ],
+   "supported": "yes",
+   "reason": "Lines 53-57 contain the docstring stating it is used the first time settings are needed if the user hasn't configured settings manually, and line 272 shows `settings = LazySettings()`."
+  },
+  {
+   "id": "signature-too-old",
+   "statement": 0,
+   "text": "`TimestampSigner.unsign` rejects a too-old value: when `max_age` is given, it computes `age` as the current time minus the decoded timestamp and raises `SignatureExpired` if `age > max_age`.",
+   "cited": [
+    "django/core/signing.py:270-276"
+   ],
+   "supported": "yes",
+   "reason": "Lines 270-276 check max_age is not None, compute age = time.time() - timestamp, and raise SignatureExpired when age > max_age; the 'decoded' timestamp is plainly the timestamp variable used here."
+  },
+  {
+   "id": "signature-too-old",
+   "statement": 1,
+   "text": "`TimestampSigner.unsign` first calls `super().unsign(value)` and then splits the timestamp off with `rsplit` and `b62_decode`, so the signature is verified before the age check.",
+   "cited": [
+    "django/core/signing.py:267-269"
+   ],
+   "supported": "partly",
+   "reason": "Lines 267-269 show super().unsign(value) followed by rsplit and b62_decode, but the age check (comparing the timestamp against max_age) is not in the cited lines, so the 'before the age check' ordering cannot be seen."
+  },
+  {
+   "id": "signature-too-old",
+   "statement": 2,
+   "text": "`SignatureExpired` is a subclass of `BadSignature`, so callers that catch `BadSignature` also catch expired signatures.",
+   "cited": [
+    "django/core/signing.py:58-59"
+   ],
+   "supported": "yes",
+   "reason": "Line 58 declares `class SignatureExpired(BadSignature)`, so it subclasses `BadSignature`, and an `except BadSignature` clause therefore catches `SignatureExpired` too."
+  },
+  {
+   "id": "signature-too-old",
+   "statement": 3,
+   "text": "`HttpRequest.get_signed_cookie` passes `max_age` through to `unsign` and catches `signing.BadSignature`, returning `default` or re-raising.",
+   "cited": [
+    "django/http/request.py:193-201"
+   ],
+   "supported": "yes",
+   "reason": "Lines 194-196 pass max_age to unsign, and lines 197-201 catch signing.BadSignature, returning default unless it is RAISE_ERROR, in which case the exception is re-raised."
+  },
+  {
+   "id": "small-upload-in-memory",
+   "statement": 0,
+   "text": "`MemoryFileUploadHandler` is documented as the handler that streams uploads into memory, used for small files. Its body, where any size check would be, is not in the excerpts.",
+   "cited": [
+    "django/core/files/uploadhandler.py:193-196"
+   ],
+   "supported": "yes",
+   "reason": "The cited docstring says the class is a 'File upload handler to stream uploads into memory (used for small files)', and the excerpt ends at line 196 with no body shown, so the statement's caveat about the body is accurate too."
+  },
+  {
+   "id": "small-upload-in-memory",
+   "statement": 1,
+   "text": "`TemporaryFileUploadHandler.new_file` is the path that writes to disk: it creates a `TemporaryUploadedFile`, whose `__init__` builds a `tempfile.NamedTemporaryFile` in `settings.FILE_UPLOAD_TEMP_DIR`.",
+   "cited": [
+    "django/core/files/uploadhandler.py:166-173",
+    "django/core/files/uploadedfile.py:75-80"
+   ],
+   "supported": "yes",
+   "reason": "Lines 171-173 show new_file creating a TemporaryUploadedFile, and lines 77-79 show its __init__ building a tempfile.NamedTemporaryFile with dir=settings.FILE_UPLOAD_TEMP_DIR."
+  },
+  {
+   "id": "sql-timing-log",
+   "statement": 0,
+   "text": "`CursorDebugWrapper.debug_sql` is the context manager that times a statement with `time.monotonic()` and, in its `finally` block, appends a dict with `sql` and `time` to `self.db.queries_log`.",
+   "cited": [
+    "django/db/backends/utils.py:128-150"
+   ],
+   "supported": "yes",
+   "reason": "Lines 132-150 show debug_sql as a @contextmanager that records time.monotonic() before and after the yield, and in the finally block appends a dict with 'sql' and 'time' keys to self.db.queries_log."
+  },
+  {
+   "id": "sql-timing-log",
+   "statement": 1,
+   "text": "The same `finally` block also emits a `logger.debug` record containing the duration, SQL, params and database alias.",
+   "cited": [
+    "django/db/backends/utils.py:151-163"
+   ],
+   "supported": "partly",
+   "reason": "Lines 151-163 show a logger.debug call that records duration, sql, params and alias, but the `finally` block that the statement places it in is not among the cited lines."
+  },
+  {
+   "id": "sql-timing-log",
+   "statement": 2,
+   "text": "`CursorDebugWrapper.execute` wraps `super().execute(sql, params)` in `debug_sql` with `use_last_executed_query=True`, so the recorded SQL comes from `self.db.ops.last_executed_query`.",
+   "cited": [
+    "django/db/backends/utils.py:120-122",
+    "django/db/backends/utils.py:138-139"
+   ],
+   "supported": "partly",
+   "reason": "Lines 120-122 show the wrapping with use_last_executed_query=True, and lines 138-139 show sql being reassigned from last_executed_query, but the lines never show that this reassigned sql is what gets recorded or logged."
+  },
+  {
+   "id": "sql-timing-log",
+   "statement": 3,
+   "text": "Transaction statements are recorded by `debug_transaction`, which times the block and, if `connection.queries_logged` is true, appends the SQL and duration to `connection.queries_log` and logs via `logger.debug`.",
+   "cited": [
+    "django/db/backends/utils.py:166-192"
+   ],
+   "supported": "yes",
+   "reason": "The code times the yielded block with time.monotonic, and in the finally clause, when connection.queries_logged is true, appends sql and formatted duration to connection.queries_log and calls logger.debug."
+  },
+  {
+   "id": "sql-timing-log",
+   "statement": 4,
+   "text": "Schema-editor DDL is logged separately: `BaseDatabaseSchemaEditor.execute` calls `logger.debug` with the SQL and params, but no duration is recorded there.",
+   "cited": [
+    "django/db/backends/base/schema.py:173-173",
+    "django/db/backends/base/schema.py:189-191"
+   ],
+   "supported": "partly",
+   "reason": "Lines 189-191 show `execute` calling `logger.debug` with the SQL and params and no duration in that call, but the rest of the method is not shown, so it cannot be confirmed that no duration is recorded elsewhere in it, and \"logged separately\" (from what) is not visible either."
+  },
+  {
+   "id": "sqlite-table-rebuild",
+   "statement": 0,
+   "text": "`DatabaseSchemaEditor._remake_table` in the SQLite backend handles this by rebuilding the table. Its docstring lists the steps: create `new__app_model` with the updated definition, copy the data, drop the old table, rename the new one, and restore the indexes.",
+   "cited": [
+    "django/db/backends/sqlite3/schema.py:77-94"
+   ],
+   "supported": "yes",
+   "reason": "The cited docstring lists exactly these five steps (create new__app_model, copy data, drop old table, rename new table, restore indexes) for the SQLite table-rebuild procedure in _remake_table."
+  },
+  {
+   "id": "sqlite-table-rebuild",
+   "statement": 1,
+   "text": "It builds a `body` dict of the model's local concrete fields, and a `mapping` of column names to quoted column expressions, which is used for copying data. Created, altered and deleted fields are then applied to both `body` and `mapping`.",
+   "cited": [
+    "django/db/backends/sqlite3/schema.py:103-113",
+    "django/db/backends/sqlite3/schema.py:136-171"
+   ],
+   "supported": "partly",
+   "reason": "Lines 103-113 show `body` built from local concrete fields and `mapping` built from quoted column names, and the create/alter/delete handling is visible, but `mapping` is only updated for a created field under conditions (no `db_default`, not many-to-many or generated, concrete) and altered generated fields are skipped, and the actual data copy that uses `mapping` is not in the cited lines."
+  },
+  {
+   "id": "sqlite-table-rebuild",
+   "statement": 2,
+   "text": "When an altered field goes from nullable to non-null (`old_field.null` and not `new_field.null`), `mapping[new_field.column]` becomes a `coalesce(...)` over the quoted `old_field.column` and a default. Otherwise it is just `self.quote_name(old_field.column)`.",
+   "cited": [
+    "django/db/backends/sqlite3/schema.py:156-167"
+   ],
+   "supported": "yes",
+   "reason": "Lines 156-167 show that when old_field.null and not new_field.null, mapping[new_field.column] is set to coalesce(quoted old column, default), and otherwise to self.quote_name(old_field.column)."
+  },
+  {
+   "id": "sqlite-table-rebuild",
+   "statement": 3,
+   "text": "The new model is constructed in a fresh `Apps()` registry, using a `copy.deepcopy` of `body`. `unique_together`, indexes and constraints are carried over, taking renames and a deleted field into account.",
+   "cited": [
+    "django/db/backends/sqlite3/schema.py:178-199"
+   ],
+   "supported": "partly",
+   "reason": "The lines show `Apps()` being created, `body` being deep-copied, `unique_together` remapped for renames, indexes filtered for the deleted field, and constraints copied. The actual construction of the new model with these inputs is not in the cited lines."
+  },
+  {
+   "id": "sqlite-table-rebuild",
+   "statement": 4,
+   "text": "`_alter_field` calls `_remake_table` with `alter_fields=[(old_field, new_field)]`, unless only a column rename is needed, in which case it executes a rename-column statement. When a unique field changes type or collation, it also remakes the related tables that point to it.",
+   "cited": [
+    "django/db/backends/sqlite3/schema.py:362-378",
+    "django/db/backends/sqlite3/schema.py:382-404"
+   ],
+   "supported": "yes",
+   "reason": "Lines 362-378 show the rename shortcut (execute _rename_field_sql) versus the fallback _remake_table with alter_fields=[(old_field, new_field)], and lines 382-404 show that a unique field whose type or collation changed causes _remake_table on each collected related model."
+  },
+  {
+   "id": "sqlite-table-rebuild",
+   "statement": 5,
+   "text": "`_alter_many_to_many` remakes the through table when its `db_table` is unchanged. Otherwise it creates a new through table, copies the rows over with `INSERT ... SELECT`, and deletes the old through table.",
+   "cited": [
+    "django/db/backends/sqlite3/schema.py:406-441",
+    "django/db/backends/sqlite3/schema.py:443-468"
+   ],
+   "supported": "yes",
+   "reason": "Lines 408-441 remake the through table via `_remake_table` and return when the old and new `db_table` match, and lines 443-468 otherwise create the new through model, run `INSERT INTO ... SELECT ... FROM` the old table, and call `delete_model` on the old through table."
+  },
+  {
+   "id": "sqlite-table-rebuild",
+   "statement": 6,
+   "text": "The schema editor's `__enter__` calls `self.connection.disable_constraint_checking()` and raises `NotSupportedError` if that returns false, because some SQLite alterations need foreign key constraints disabled.",
+   "cited": [
+    "django/db/backends/sqlite3/schema.py:25-36"
+   ],
+   "supported": "yes",
+   "reason": "Lines 28-35 call self.connection.disable_constraint_checking() and raise NotSupportedError when it returns a falsy value, and the comment on lines 26-27 gives the stated reason that some SQLite alterations need foreign key constraints disabled."
+  },
+  {
+   "id": "static-content-hash",
+   "statement": 0,
+   "text": "`hashed_name` builds the hashed filename. It calls `self.file_hash(clean_name, content)`, splits the name into root and extension, and joins them with `os.path.join` as the root, then the dotted hash, then the extension.",
+   "cited": [
+    "django/contrib/staticfiles/storage.py:134-134",
+    "django/contrib/staticfiles/storage.py:152-159"
+   ],
+   "supported": "yes",
+   "reason": "Line 152 calls self.file_hash(clean_name, content), lines 156-157 split the path into root and extension, and lines 158-159 build the name as root + \".hash\" + ext joined with os.path.join."
+  },
+  {
+   "id": "static-content-hash",
+   "statement": 1,
+   "text": "The hash itself comes from `file_hash`, which runs an `md5` hasher over the content chunks and returns the first 12 hex digits. It returns `None` if no content is given.",
+   "cited": [
+    "django/contrib/staticfiles/storage.py:123-132"
+   ],
+   "supported": "yes",
+   "reason": "Lines 127-132 show file_hash returning None when content is None, otherwise updating an md5 hasher with each content chunk and returning hexdigest()[:12], the first 12 hex digits."
+  },
+  {
+   "id": "static-content-hash",
+   "statement": 2,
+   "text": "In `_post_process`, `self.hashed_name(name, original_file)` gives the hashed name. For adjustable files it calls `self.hashed_name(name, content_file)` again after substituting URLs, then saves the file under that name with `self._save`.",
+   "cited": [
+    "django/contrib/staticfiles/storage.py:333-333",
+    "django/contrib/staticfiles/storage.py:349-350",
+    "django/contrib/staticfiles/storage.py:381-391"
+   ],
+   "supported": "partly",
+   "reason": "Lines 350, 385 and 390 show the two hashed_name calls and the _save, but the lines cited do not show the adjustable-file condition or where content comes from, so the URL substitution is not visible."
+  },
+  {
+   "id": "static-content-hash",
+   "statement": 3,
+   "text": "Unprocessed files with no existing hashed copy are saved under the hashed name via `self._save(hashed_name, original_file)`. The result is recorded in `hashed_files[hash_key]`.",
+   "cited": [
+    "django/contrib/staticfiles/storage.py:397-406"
+   ],
+   "supported": "yes",
+   "reason": "Lines 397-402 show that when not processed and the hashed file does not exist, the original file is saved via self._save(hashed_name, original_file), and line 406 records the cleaned hashed name in hashed_files[hash_key]."
+  },
+  {
+   "id": "static-content-hash",
+   "statement": 4,
+   "text": "At URL-generation time, `url` calls `_url` with `stored_name`, which looks up the cached name or recomputes it via `hashed_name`.",
+   "cited": [
+    "django/contrib/staticfiles/storage.py:199-203",
+    "django/contrib/staticfiles/storage.py:428-438"
+   ],
+   "supported": "yes",
+   "reason": "Line 203 shows `url` calling `self._url(self.stored_name, name, force)`, and `stored_name` returns the cached name from `hashed_files` if found, otherwise recomputes it via `hashed_name` in the loop."
+  },
+  {
+   "id": "store-hashed-password",
+   "statement": 0,
+   "text": "`AbstractBaseUser.set_password` hashes the raw password with `make_password` and assigns the result to `self.password`, and it also keeps the raw value in `self._password`.",
+   "cited": [
+    "django/contrib/auth/base_user.py:93-95"
+   ],
+   "supported": "yes",
+   "reason": "Line 94 assigns make_password(raw_password) to self.password and line 95 stores the raw_password in self._password, which matches the statement exactly."
+  },
+  {
+   "id": "store-hashed-password",
+   "statement": 1,
+   "text": "The `password` field that holds the hash is a `CharField` on `AbstractBaseUser`; `_password` is a class attribute that stores the raw password when `set_password()` is called.",
+   "cited": [
+    "django/contrib/auth/base_user.py:41-41",
+    "django/contrib/auth/base_user.py:48-50"
+   ],
+   "supported": "yes",
+   "reason": "Line 41 defines `password` as a `models.CharField` (max_length=128) and lines 48-50 define `_password = None` as a class attribute whose comment says it stores the raw password when `set_password()` is called; the only inference is that the field holds the hash, which its name and context make plain."
+  },
+  {
+   "id": "store-hashed-password",
+   "statement": 2,
+   "text": "The `setter` inside `check_password` calls `self.set_password(raw_password)`, so a password hash upgrade re-hashes and sets the password on the user, then saves only the `password` field.",
+   "cited": [
+    "django/contrib/auth/base_user.py:103-107"
+   ],
+   "supported": "yes",
+   "reason": "The lines show setter calling self.set_password(raw_password), resetting self._password to None, then self.save(update_fields=[\"password\"]), and the comment ties it to hash upgrades."
+  },
+  {
+   "id": "store-hashed-password",
+   "statement": 3,
+   "text": "The async `setter` inside `acheck_password` does the same, calling `self.set_password(raw_password)` and then `await self.asave(update_fields=[\"password\"])`.",
+   "cited": [
+    "django/contrib/auth/base_user.py:114-118"
+   ],
+   "supported": "yes",
+   "reason": "Lines 114-118 show the async setter calling self.set_password(raw_password) and then await self.asave(update_fields=[\"password\"]), with only an intervening reset of self._password that does not contradict the statement."
+  },
+  {
+   "id": "system-checks-run",
+   "statement": 0,
+   "text": "`BaseCommand.check` runs the registered checks by calling `checks.run_checks(...)` and collecting the returned messages in `all_issues`.",
+   "cited": [
+    "django/core/management/base.py:486-491"
+   ],
+   "supported": "yes",
+   "reason": "Lines 486-491 show `checks.run_checks(...)` being called with app_configs, tags, include_deployment_checks and databases, and its return value assigned to `all_issues`."
+  },
+  {
+   "id": "system-checks-run",
+   "statement": 1,
+   "text": "`checks.run_checks` is the bound method `registry.run_checks` of the module-level `CheckRegistry` instance `registry`. It is re-exported from `django.core.checks`.",
+   "cited": [
+    "django/core/checks/registry.py:114-116",
+    "django/core/checks/__init__.py:14-14"
+   ],
+   "supported": "yes",
+   "reason": "registry.py line 116 assigns `run_checks = registry.run_checks` from the module-level `CheckRegistry()` instance created on line 114, and `__init__.py` line 14 imports `run_checks` from `.registry`, which re-exports it from `django.core.checks`."
+  },
+  {
+   "id": "system-checks-run",
+   "statement": 2,
+   "text": "`BaseCommand.execute` triggers this step. When `requires_system_checks` is set and `skip_checks` is not, it calls `self.check()` for `ALL_CHECKS`, or `self.check(tags=self.requires_system_checks)` otherwise.",
+   "cited": [
+    "django/core/management/base.py:452-456"
+   ],
+   "supported": "yes",
+   "reason": "Lines 452-456 show exactly this logic: the condition on requires_system_checks and not skip_checks, then self.check() for ALL_CHECKS, else self.check(tags=self.requires_system_checks)."
+  },
+  {
+   "id": "system-checks-run",
+   "statement": 3,
+   "text": "After gathering, `check` splits `all_issues` by level into debugs, infos, warnings, errors and criticals, skipping any message where `is_silenced()` is true.",
+   "cited": [
+    "django/core/management/base.py:496-519"
+   ],
+   "supported": "yes",
+   "reason": "Lines 496-519 build debugs, infos, warnings, errors and criticals from all_issues by level thresholds, each filtered with `not e.is_silenced()`, matching the statement; the 'after gathering' part is plausible from the `if all_issues:` guard."
+  },
+  {
+   "id": "test-database-created",
+   "statement": 0,
+   "text": "`BaseDatabaseCreation.create_test_db` is where the test database is created and migrated. It computes the test DB name and calls `self._create_test_db(verbosity, autoclobber, keepdb)` to create the database.",
+   "cited": [
+    "django/db/backends/base/creation.py:32-34",
+    "django/db/backends/base/creation.py:42-42",
+    "django/db/backends/base/creation.py:62-62"
+   ],
+   "supported": "partly",
+   "reason": "The lines show create_test_db computing the test DB name (line 42) and calling self._create_test_db(verbosity, autoclobber, keepdb) (line 62), but nothing in them shows migration."
+  },
+  {
+   "id": "test-database-created",
+   "statement": 1,
+   "text": "After creation, `create_test_db` closes the connection and points `settings.DATABASES` and `connection.settings_dict` `NAME` at the test database.",
+   "cited": [
+    "django/db/backends/base/creation.py:64-66"
+   ],
+   "supported": "partly",
+   "reason": "Lines 64-66 show the connection being closed and NAME set to test_database_name in both settings.DATABASES and connection.settings_dict, but nothing in them shows that this happens after the test database is created."
+  },
+  {
+   "id": "test-database-created",
+   "statement": 2,
+   "text": "Migration happens in the same method via `call_command(\"migrate\", ...)` with `run_syncdb=True` and `interactive=False`, against the connection's alias. If `TEST[\"MIGRATE\"]` is False, `MIGRATION_MODULES` is temporarily set to disable migrations for all apps and is restored in the `finally` block.",
+   "cited": [
+    "django/db/backends/base/creation.py:68-74",
+    "django/db/backends/base/creation.py:78-87"
+   ],
+   "supported": "yes",
+   "reason": "Lines 78-84 show call_command('migrate') with run_syncdb=True, interactive=False and database=self.connection.alias; lines 69-74 set MIGRATION_MODULES to None per app when TEST MIGRATE is False, and the finally block at 85-87 restores the old value."
+  },
+  {
+   "id": "test-database-created",
+   "statement": 3,
+   "text": "The base `_create_test_db` does the actual creation: it builds `test_db_params`, opens a `_nodb_cursor()`, and calls `_execute_create_test_db`. On failure it asks to drop the old database (or does so under `autoclobber`) and retries. SQLite and Oracle override `_create_test_db` with their own versions.",
+   "cited": [
+    "django/db/backends/base/creation.py:192-204",
+    "django/db/backends/base/creation.py:217-229",
+    "django/db/backends/sqlite3/creation.py:25-25",
+    "django/db/backends/oracle/creation.py:29-29"
+   ],
+   "supported": "yes",
+   "reason": "Lines 196-204 show test_db_params, the _nodb_cursor() and the _execute_create_test_db call; lines 217-229 show the autoclobber-or-confirm check, DROP DATABASE and a second create call; and the SQLite and Oracle files each define their own _create_test_db."
+  },
+  {
+   "id": "timestamp-on-save",
+   "statement": 0,
+   "text": "`DateTimeField.pre_save` sets the value automatically: if `auto_now` is set, or `auto_now_add` is set and this is an add, it takes `timezone.now()`, stores it on the instance with `setattr` and returns it. Otherwise it defers to `super().pre_save`.",
+   "cited": [
+    "django/db/models/fields/__init__.py:1643-1649"
+   ],
+   "supported": "yes",
+   "reason": "Lines 1644-1649 show exactly this: the auto_now or (auto_now_add and add) condition, timezone.now() stored via setattr on self.attname and returned, with the else branch calling super().pre_save."
+  },
+  {
+   "id": "timestamp-on-save",
+   "statement": 1,
+   "text": "`TimeField.pre_save` follows the same pattern for time fields, using `datetime.datetime.now().time()` as the value under the same `auto_now` / `auto_now_add` condition.",
+   "cited": [
+    "django/db/models/fields/__init__.py:2604-2610"
+   ],
+   "supported": "yes",
+   "reason": "Lines 2605-2608 show TimeField.pre_save using datetime.datetime.now().time() when auto_now is set or auto_now_add is set on add, and otherwise falling back to super().pre_save."
+  },
+  {
+   "id": "timing-safe-compare",
+   "statement": 0,
+   "text": "`constant_time_compare` in `django/utils/crypto.py` is the helper: it converts both values with `force_bytes` and returns the result of `secrets.compare_digest`.",
+   "cited": [
+    "django/utils/crypto.py:65-67"
+   ],
+   "supported": "yes",
+   "reason": "Lines 65-67 define constant_time_compare, which converts both arguments with force_bytes and returns the result of secrets.compare_digest."
+  },
+  {
+   "id": "timing-safe-compare",
+   "statement": 1,
+   "text": "The CSRF check `_does_token_match` uses `constant_time_compare` to compare the request token with the CSRF secret.",
+   "cited": [
+    "django/middleware/csrf.py:143-143",
+    "django/middleware/csrf.py:157-157"
+   ],
+   "supported": "yes",
+   "reason": "Line 143 defines `_does_token_match(request_csrf_token, csrf_secret)` and line 157 returns `constant_time_compare(request_csrf_token, csrf_secret)`, which is exactly the comparison the statement describes."
+  },
+  {
+   "id": "timing-safe-compare",
+   "statement": 2,
+   "text": "`PasswordResetTokenGenerator.check_token` uses `constant_time_compare` to compare a regenerated token with the supplied `token`.",
+   "cited": [
+    "django/contrib/auth/tokens.py:51-51",
+    "django/contrib/auth/tokens.py:70-73"
+   ],
+   "supported": "yes",
+   "reason": "Lines 70-73 show constant_time_compare called with self._make_token_with_timestamp(user, ts, secret), a regenerated token, and the supplied token, inside check_token (line 51)."
+  },
+  {
+   "id": "timing-safe-compare",
+   "statement": 3,
+   "text": "The password hashers' `verify` methods (e.g. `PBKDF2PasswordHasher.verify` and `MD5PasswordHasher.verify`) compare the stored `encoded` value with a re-encoded password via `constant_time_compare`.",
+   "cited": [
+    "django/contrib/auth/hashers.py:341-344",
+    "django/contrib/auth/hashers.py:670-673"
+   ],
+   "supported": "yes",
+   "reason": "Both cited verify methods decode the stored value, re-encode the password with the decoded salt (and iterations for PBKDF2), and compare the result to `encoded` using `constant_time_compare`."
+  },
+  {
+   "id": "timing-safe-compare",
+   "statement": 4,
+   "text": "`get_user` in `django/contrib/auth/__init__.py` uses `constant_time_compare` to check the session hash against the user's session auth hash, and against fallback hashes.",
+   "cited": [
+    "django/contrib/auth/__init__.py:224-226",
+    "django/contrib/auth/__init__.py:231-234"
+   ],
+   "supported": "yes",
+   "reason": "Lines 224-226 call constant_time_compare on session_hash and session_auth_hash, and lines 231-234 call it against each fallback hash from user.get_session_auth_fallback_hash(), both inside get_user."
+  },
+  {
+   "id": "upload-is-an-image",
+   "statement": 0,
+   "text": "`ImageField.to_python` in the forms layer does the verification. It opens the upload with Pillow's `Image.open` and calls `image.verify()` right after, using either the temporary file path or the data read into a `BytesIO`.",
+   "cited": [
+    "django/forms/fields.py:715-715",
+    "django/forms/fields.py:724-734",
+    "django/forms/fields.py:739-741"
+   ],
+   "supported": "yes",
+   "reason": "Lines 728-734 pick the temporary file path or a BytesIO of the read data (or data[\"content\"]), and lines 739-741 call Image.open(file) followed immediately by image.verify()."
+  },
+  {
+   "id": "upload-is-an-image",
+   "statement": 1,
+   "text": "If Pillow cannot handle the file, the `except` block raises a `ValidationError` with code `invalid_image`. On success it stores the image on `f.image` and sets `f.content_type` from `Image.MIME`.",
+   "cited": [
+    "django/forms/fields.py:743-753"
+   ],
+   "supported": "yes",
+   "reason": "The lines show `f.image = image`, `f.content_type = Image.MIME.get(image.format)`, and an `except Exception` block that raises `ValidationError` with code `invalid_image`."
+  },
+  {
+   "id": "upload-is-an-image",
+   "statement": 2,
+   "text": "The `ImageField` class also sets `default_validators` to `validators.validate_image_file_extension`. That function wraps `FileExtensionValidator` with `get_available_image_extensions()`, which is a check on the file extension and not on the content.",
+   "cited": [
+    "django/forms/fields.py:706-707",
+    "django/core/validators.py:667-670"
+   ],
+   "supported": "yes",
+   "reason": "Line 707 puts validate_image_file_extension in ImageField.default_validators (as a list item), and lines 667-670 show it calling FileExtensionValidator with get_available_image_extensions(), which is an extension check rather than a content check."
+  },
+  {
+   "id": "url-resolve",
+   "statement": 0,
+   "text": "`URLResolver.resolve` does the matching for a path. It calls `self.pattern.match(path)`, loops over `self.url_patterns` calling each `pattern.resolve(new_path)`, and returns a `ResolverMatch` built from the sub-match, or raises `Resolver404`.",
+   "cited": [
+    "django/urls/resolvers.py:660-668",
+    "django/urls/resolvers.py:689-698",
+    "django/urls/resolvers.py:705-706"
+   ],
+   "supported": "yes",
+   "reason": "The cited lines show self.pattern.match(path), the loop over self.url_patterns calling pattern.resolve(new_path), a ResolverMatch built from sub_match fields, and Resolver404 raised at the end."
+  },
+  {
+   "id": "url-resolve",
+   "statement": 1,
+   "text": "At the leaf, `URLPattern.resolve` calls `self.pattern.match(path)`. If that matches, it returns a `ResolverMatch` carrying `self.callback`, which is the view, together with the args and kwargs.",
+   "cited": [
+    "django/urls/resolvers.py:461-474"
+   ],
+   "supported": "yes",
+   "reason": "Lines 462-474 show `self.pattern.match(path)` being called and, when it matches, a `ResolverMatch` returned with `self.callback`, `args` and `kwargs` (captured kwargs merged with defaults)."
+  },
+  {
+   "id": "url-resolve",
+   "statement": 2,
+   "text": "The pattern objects do the actual text matching in their `match` methods. `RegexPattern.match` uses `fullmatch` or `search` on the regex, and `RoutePattern.match` uses `regex.search` and converts captured values with `converter.to_python`. `LocalePrefixPattern.match` checks `path.startswith` for the language prefix.",
+   "cited": [
+    "django/urls/resolvers.py:202-215",
+    "django/urls/resolvers.py:324-335",
+    "django/urls/resolvers.py:396-399"
+   ],
+   "supported": "yes",
+   "reason": "All three match methods appear in the cited lines: RegexPattern uses fullmatch or search, RoutePattern uses regex.search and converter.to_python, and LocalePrefixPattern checks path.startswith(language_prefix)."
+  },
+  {
+   "id": "url-resolve",
+   "statement": 3,
+   "text": "`is_valid_path` calls `resolve(path, urlconf)` and returns `False` when `Resolver404` is raised. The excerpts do not include the `resolve` function in `django/urls/base.py` itself.",
+   "cited": [
+    "django/urls/base.py:148-157"
+   ],
+   "supported": "yes",
+   "reason": "Lines 154-157 show is_valid_path returning the result of resolve(path, urlconf) and returning False on Resolver404, and the statement's note that resolve's definition is not in the excerpt is accurate for these lines."
+  },
+  {
+   "id": "vary-header",
+   "statement": 0,
+   "text": "`patch_vary_headers` in `django/utils/cache.py` is where names are added to a response's `Vary` header. It reads any existing `Vary` value, appends the new names that are not already present (compared case-insensitively), and writes the result back to `response.headers[\"Vary\"]`.",
+   "cited": [
+    "django/utils/cache.py:299-324"
+   ],
+   "supported": "yes",
+   "reason": "The lines read the existing Vary header (split via cc_delim_re), append new names not already present using a lowercase comparison, and write the result back to response.headers[\"Vary\"] (as '*' if an asterisk is present, otherwise joined)."
+  },
+  {
+   "id": "vary-header",
+   "statement": 1,
+   "text": "If `*` ends up among the headers, `patch_vary_headers` sets `Vary` to just `*`. Otherwise it joins the headers with `\", \"`.",
+   "cited": [
+    "django/utils/cache.py:321-324"
+   ],
+   "supported": "yes",
+   "reason": "Lines 321-324 show that if \"*\" is in vary_headers the Vary header is set to \"*\", and otherwise it is set to the headers joined with \", \"."
+  },
+  {
+   "id": "vary-header",
+   "statement": 2,
+   "text": "The `vary_on_headers` view decorator calls `patch_vary_headers(response, headers)` on the response from the wrapped view. It does this in both the async `_view_wrapper` and the sync `_view_wrapper`.",
+   "cited": [
+    "django/views/decorators/vary.py:23-26",
+    "django/views/decorators/vary.py:30-33"
+   ],
+   "supported": "yes",
+   "reason": "Lines 23-26 (async wrapper) and 30-33 (sync wrapper) each call patch_vary_headers(response, headers) on the response returned by the wrapped view, awaiting it in the async case."
+  },
+  {
+   "id": "vary-header",
+   "statement": 3,
+   "text": "`vary_on_cookie` is defined as `vary_on_headers(\"Cookie\")`, with a docstring saying it adds \"Cookie\" to the Vary header of a response.",
+   "cited": [
+    "django/views/decorators/vary.py:40-44"
+   ],
+   "supported": "yes",
+   "reason": "Line 40 assigns vary_on_cookie = vary_on_headers(\"Cookie\") and lines 41-44 set a docstring stating it adds \"Cookie\" to the Vary header of a response."
+  },
+  {
+   "id": "vary-header",
+   "statement": 4,
+   "text": "`LocaleMiddleware.process_response` calls `patch_vary_headers` with `Accept-Language` and `Cookie` on the redirect it builds. It also calls it with `Accept-Language` on the response when the language prefix is not in use in the path.",
+   "cited": [
+    "django/middleware/locale.py:74-74",
+    "django/middleware/locale.py:77-78"
+   ],
+   "supported": "partly",
+   "reason": "Line 74 shows the Accept-Language and Cookie call on `redirect`, and line 78 shows the Accept-Language call on `response`, but the guard `not (i18n_patterns_used and language_from_path)` is also true when i18n patterns are unused, so it is broader than 'language prefix not in use in the path'."
+  }
+ ]
+}
