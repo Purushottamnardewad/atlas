@@ -3,8 +3,9 @@
 This runs over the whole repo at once, because what a name means in one file
 depends on what other files define and re-export.
 
-Python can't be resolved exactly without running it, so every edge says how
-it was found:
+Neither Python nor TypeScript can be resolved exactly from the text alone (the
+second because this does not run its type checker), so every edge says how it
+was found:
 
   high    followed a name through scopes and imports to a definition, or found
           the method on the class that `self` belongs to
@@ -21,37 +22,51 @@ being called: a class in a type annotation, a function passed as a callback,
 a property. They matter for "what depends on this" as much as calls do.
 """
 
-import builtins
-import io
 import posixpath
 import sys
-import types
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+
+from atlas.parsing.names import (
+    JS_BUILTIN_METHODS,
+    JS_GLOBALS,
+    PYTHON_BUILTIN_METHODS,
+    PYTHON_BUILTINS,
+)
 
 # a method name shared by more classes than this tells us nothing
 MAX_NAME_MATCHES = 3
 
 _MAX_HOPS = 8
 
+# between a module and a name in it, where a dot would be ambiguous
+_IN_MODULE = "::"
+
 # returned as the confidence when the receiver's class is known and simply
 # has no such member. guessing by method name would contradict what we know
 _BLOCKED = "blocked"
 
-_BUILTINS = frozenset(dir(builtins))
+# things an instance can be of, and that have members to look up. a type alias
+# is one because `type Options = { retries: number }` is an interface by another name
+_CLASSLIKE = ("class", "interface", "type")
 
 
-def _names_on(*types: type) -> frozenset[str]:
-    return frozenset(name for t in types for name in dir(t))
+@dataclass(slots=True, frozen=True)
+class _Dialect:
+    """What a language brings with it that no repository defines."""
+
+    builtins: frozenset[str]
+    # method names that say nothing about the receiver: `x.join()` or `x.map()`
+    # is far more likely a str or an array than the one class here that has one
+    builtin_methods: frozenset[str]
+    # a loose json.py in some folder must not swallow every `import json`
+    stdlib: frozenset[str] = frozenset()
 
 
-# when all we have is a method name, `x.join()` or `x.items()` is far more
-# likely a str or a dict than the one class in the repo that also defines it
-_BUILTIN_METHODS = _names_on(
-    str, bytes, bytearray, list, dict, set, frozenset, tuple, int, float,
-    io.BufferedReader, io.TextIOWrapper, io.BytesIO, types.GeneratorType, types.CoroutineType,
-)  # fmt: skip
-_STDLIB = frozenset(sys.stdlib_module_names)
+_DIALECTS = {
+    "python": _Dialect(PYTHON_BUILTINS, PYTHON_BUILTIN_METHODS, frozenset(sys.stdlib_module_names)),
+    "typescript": _Dialect(JS_GLOBALS, JS_BUILTIN_METHODS),
+}
 
 
 class _External:
@@ -69,6 +84,7 @@ class FileRow:
     id: int
     path: str
     module: str
+    language: str = "python"
 
 
 @dataclass(slots=True)
@@ -127,6 +143,12 @@ class Options:
 
 Target = SymbolRow | _External | None
 
+_ORDER = ("high", "medium", "low")
+
+
+def _weaker(a: str, b: str) -> str:
+    return a if _ORDER.index(a) >= _ORDER.index(b) else b
+
 
 class Resolver:
     def __init__(
@@ -142,6 +164,7 @@ class Resolver:
         self.options = options or Options()
         self.by_id = {s.id: s for s in symbols}
         self.directory = {f.id: posixpath.dirname(f.path) for f in files}
+        self.language = {f.id: f.language for f in files}
 
         # (parent id, name) -> symbol. a later definition of the same name wins,
         # which is what happens at runtime too
@@ -167,11 +190,14 @@ class Resolver:
             if imp.is_star:
                 self.stars[imp.scope_id].append(imp.module)
             elif imp.name:
-                target = f"{imp.module}.{imp.name}" if imp.module else imp.name
+                file_id = self.by_id[imp.scope_id].file_id
+                target = self._member_of(imp.module, imp.name, file_id) if imp.module else imp.name
                 self.bindings[imp.scope_id][imp.alias or imp.name] = target
             elif imp.alias:
                 self.bindings[imp.scope_id][imp.alias] = imp.module
-            else:
+            elif self.language.get(self.by_id[imp.scope_id].file_id, "python") == "python":
+                # `import a.b.c` binds `a`. the TypeScript import with no names,
+                # `import "./setup"`, binds nothing
                 root = imp.module.split(".")[0]
                 self.bindings[imp.scope_id][root] = root
 
@@ -201,6 +227,11 @@ class Resolver:
         # names along the way, and whether a type had to be inferred to get there
         self._named: list[SymbolRow] = []
         self._inferred = False
+        # the reference ended on an attribute, and what came back is the class
+        # of the value it holds, not something the text names
+        self._held = False
+        # class id -> the classes that extend or implement it. filled in run()
+        self.subtypes: dict[int, list[SymbolRow]] = defaultdict(list)
 
     def run(self) -> Resolution:
         self._resolve_imports()
@@ -209,6 +240,9 @@ class Resolver:
             if ref.kind == "inherit":
                 self._resolve_base(ref)
         self._bases_known = True
+        for cls_id, bases in self.bases.items():
+            for base in bases:
+                self.subtypes[base.id].append(self.by_id[cls_id])
         for ref in self.refs:
             if ref.kind in ("call", "decorator"):
                 self._resolve_call(ref)
@@ -222,12 +256,18 @@ class Resolver:
     def _resolve_imports(self) -> None:
         for imp in self.imports:
             scope = self.by_id[imp.scope_id]
-            dotted = f"{imp.module}.{imp.name}" if imp.name and imp.module else imp.name
+            dotted = imp.name
+            if imp.name and imp.module:
+                dotted = self._member_of(imp.module, imp.name, scope.file_id)
             target = self._resolve_dotted(dotted or imp.module, scope.file_id)
             if not isinstance(target, SymbolRow) and imp.name:
                 # `from pkg.mod import SOME_CONSTANT`: still a dependency on the module
                 module = self._resolve_dotted(imp.module, scope.file_id) if imp.module else None
                 target = module if isinstance(module, SymbolRow) else target
+            if isinstance(target, SymbolRow) and target.file_id == scope.file_id:
+                # `export { helper as default }`: a file naming its own symbol for
+                # others to import is not a dependency on anything
+                continue
             if isinstance(target, SymbolRow):
                 self._add("imports", scope.id, target.id, imp.line, "high")
                 self._outcomes["imports.resolved"] += 1
@@ -241,7 +281,7 @@ class Resolver:
         # the base expression is evaluated where the class statement sits
         outside = self.by_id.get(cls.parent_id)
         target = self._resolve_expr(outside, ref.expr) if outside else None
-        if isinstance(target, SymbolRow) and target.kind == "class":
+        if isinstance(target, SymbolRow) and target.kind in _CLASSLIKE:
             self.bases[cls.id].append(target)
             self._add("inherits", cls.id, target.id, ref.line, "high")
             self._outcomes["inherits.resolved"] += 1
@@ -263,18 +303,25 @@ class Resolver:
 
         if target is EXTERNAL:
             targets, outcome = [], "external"
+        elif isinstance(target, SymbolRow) and self._held and self._is_typescript(scope):
+            # app.get(...) where `get: HandlerInterface` is a property. what runs
+            # is the value in it. the interface is its type, and calling a value
+            # is not a call to its type
+            targets, outcome = [], "unresolved"
         elif isinstance(target, SymbolRow):
             is_module = target.kind == "module"
             targets, outcome = ([], "unresolved") if is_module else ([target], confidence)
         elif confidence != _BLOCKED and "." in ref.expr:
             # receiver unknown: all that is left is the method name
-            targets, outcome = self._by_method_name(ref.expr.rsplit(".", 1)[-1])
+            targets, outcome = self._by_method_name(ref.expr.rsplit(".", 1)[-1], scope.file_id)
         else:
             targets, outcome = [], "unresolved"
 
         self._outcomes[f"calls.{outcome}"] += 1
         for found in targets:
             self._add("calls", ref.scope_id, found.id, ref.line, outcome)
+            for relative in self._family(found):
+                self._add("calls", ref.scope_id, relative.id, ref.line, _weaker(outcome, "medium"))
         # `Client.build(...)` calls build, and also mentions Client
         self._add_references(ref, [s for s in named if s is not target])
 
@@ -292,6 +339,9 @@ class Resolver:
             if symbol.kind != "module" and symbol.id != ref.scope_id:
                 self._add("references", ref.scope_id, symbol.id, ref.line, confidence)
                 self._outcomes[f"references.{confidence}"] += 1
+                for relative in self._family(symbol):
+                    if relative.id != ref.scope_id:
+                        self._add("references", ref.scope_id, relative.id, ref.line, "medium")
 
     def _resolve_written(
         self, scope: SymbolRow, expr: str, receiver_type: str | None
@@ -303,6 +353,7 @@ class Resolver:
         """
         self._named = []
         self._inferred = False
+        self._held = False
         target, confidence = self._resolve_ref(scope, expr, receiver_type, 0)
         return target, confidence, self._named
 
@@ -372,18 +423,18 @@ class Resolver:
         if type_expr in ("self", "cls"):
             return self._enclosing_class(scope)
         # this is a detour: what it names is not named by the reference itself
-        saved = self._named, self._inferred
+        saved = self._named, self._inferred, self._held
         self._named, self._inferred = [], False
         try:
             target, _ = self._resolve_ref(scope, type_expr, None, hops + 1)
         finally:
-            self._named, self._inferred = saved
+            self._named, self._inferred, self._held = saved
         return self._as_instance(target, hops + 1)
 
     def _as_instance(self, target: Target, hops: int) -> Target:
         if not isinstance(target, SymbolRow):
             return target
-        if target.kind == "class":
+        if target.kind in _CLASSLIKE:
             return target
         if target.kind in ("function", "method"):
             return self._return_type(target, hops)
@@ -432,12 +483,16 @@ class Resolver:
             self._attribute_cache[key] = result
         return result
 
-    def _by_method_name(self, name: str) -> tuple[list[SymbolRow], str]:
+    def _by_method_name(self, name: str, from_file: int) -> tuple[list[SymbolRow], str]:
         if name.startswith("__") and name.endswith("__"):
             return [], "unresolved"
-        if name in _BUILTIN_METHODS:
+        language = self.language.get(from_file, "python")
+        if name in _DIALECTS[language].builtin_methods:
             return [], "ambiguous"
-        candidates = self.methods.get(name, [])
+        # a Python call is never to a TypeScript method of the same name
+        candidates = [
+            m for m in self.methods.get(name, ()) if self.language.get(m.file_id) == language
+        ]
         if 0 < len(candidates) <= MAX_NAME_MATCHES:
             return candidates, "low"
         return [], "ambiguous" if candidates else "unresolved"
@@ -452,9 +507,9 @@ class Resolver:
         current: SymbolRow | None = scope
         innermost = True
         while current is not None:
-            # same rule as Python: a class body is not an enclosing scope for
-            # the functions defined in it
-            if innermost or current.kind != "class":
+            # same rule in both languages: a class body is not an enclosing scope
+            # for the functions defined in it
+            if innermost or current.kind not in _CLASSLIKE:
                 child = self.children.get((current.id, name))
                 if child:
                     return child
@@ -462,17 +517,26 @@ class Resolver:
                 if bound is not None:
                     return self._resolve_dotted(bound, current.file_id)
                 for module in self.stars.get(current.id, ()):
-                    target = self._resolve_dotted(f"{module}.{name}", current.file_id)
+                    starred = self._member_of(module, name, current.file_id)
+                    target = self._resolve_dotted(starred, current.file_id)
                     if isinstance(target, SymbolRow):
                         return target
             innermost = False
             current = self.by_id.get(current.parent_id)
-        return EXTERNAL if name in _BUILTINS else None
+        language = self.language.get(scope.file_id, "python")
+        return EXTERNAL if name in _DIALECTS[language].builtins else None
 
     def _resolve_dotted(self, dotted: str, from_file: int, hops: int = 0) -> Target:
         """Resolve an absolute dotted path like pkg.mod.Class.method."""
         if hops > _MAX_HOPS:
             return None
+        if _IN_MODULE in dotted:
+            # the module is spelled out, so there is nothing to try
+            name, _, rest = dotted.partition(_IN_MODULE)
+            module = self._module(name, from_file)
+            if module is None:
+                return None if name.split(".")[0] in self.top_level else EXTERNAL
+            return self._walk(module, rest.split("."), from_file, hops)
         parts = dotted.split(".")
         for cut in range(len(parts), 0, -1):
             module = self._module(".".join(parts[:cut]), from_file)
@@ -499,18 +563,26 @@ class Resolver:
                     # re-export: the module imported this name from somewhere else
                     bound = self.bindings.get(current.id, {}).get(part)
                     if bound is not None:
-                        onward = ".".join([bound + ("()" if called else ""), *rest[i + 1 :]])
+                        head = bound + ("()" if called else "")
+                        tail = ".".join(rest[i + 1 :])
+                        if tail and _IN_MODULE not in bound and not called:
+                            # bound to a whole module: `export * as tools from "./tools"`
+                            onward = self._member_of(bound, tail, current.file_id)
+                        else:
+                            onward = f"{head}.{tail}" if tail else head
                         return self._resolve_dotted(onward, current.file_id, hops + 1)
-                    child = self._module(f"{current.qualified_name}.{part}", from_file)
+                    if self.language.get(current.file_id, "python") == "python":
+                        # pkg.sub, where sub is a module nobody imported by name
+                        child = self._module(f"{current.qualified_name}.{part}", from_file)
                 if child is None:
                     for module in self.stars.get(current.id, ()):
-                        onward = ".".join([module, *rest[i:]])
+                        onward = self._member_of(module, ".".join(rest[i:]), current.file_id)
                         target = self._resolve_dotted(onward, current.file_id, hops + 1)
                         if isinstance(target, SymbolRow):
                             return target
                     return None
                 current = child
-            elif current.kind == "class":
+            elif current.kind in _CLASSLIKE:
                 found = self._member(current, part)
                 if found:
                     current = found[0]
@@ -519,6 +591,7 @@ class Resolver:
                     if isinstance(holds, SymbolRow):
                         # not a method: an attribute whose type we know
                         self._inferred = True
+                        self._held = i == last
                         current = holds
                         continue
                     if holds is EXTERNAL or self._inherits_from_outside(current):
@@ -539,12 +612,28 @@ class Resolver:
                 return current
         return current
 
+    def _member_of(self, module: str, name: str, file_id: int) -> str:
+        """How "this name, from that module" is written down for later.
+
+        In Python `pkg.name` can be a submodule or something defined in pkg,
+        and which one is found out by trying. A TypeScript import always means
+        a name inside the module, even when a file of that name sits next to
+        it, so the two halves are kept apart.
+        """
+        if self.language.get(file_id, "python") == "python":
+            return f"{module}.{name}"
+        return f"{module}{_IN_MODULE}{name}"
+
     def _module(self, name: str, from_file: int) -> SymbolRow | None:
-        candidates = self.modules.get(name)
+        # one repo can hold both languages, and neither imports the other's files
+        language = self.language.get(from_file, "python")
+        candidates = [
+            c for c in self.modules.get(name, ()) if self.language.get(c.file_id) == language
+        ]
         if not candidates:
             return None
         here = self.directory.get(from_file)
-        if "." not in name and name in _STDLIB:
+        if "." not in name and name in _DIALECTS[language].stdlib:
             # a loose json.py or logging.py in some folder must not swallow every
             # `import json` in the repo. only its neighbours can mean that file.
             candidates = [c for c in candidates if self.directory.get(c.file_id) == here]
@@ -558,10 +647,46 @@ class Resolver:
     def _enclosing_class(self, scope: SymbolRow) -> SymbolRow | None:
         current: SymbolRow | None = scope
         while current is not None:
-            if current.kind == "class":
+            if current.kind in _CLASSLIKE:
                 return current
             current = self.by_id.get(current.parent_id)
         return None
+
+    def _is_typescript(self, symbol: SymbolRow) -> bool:
+        return self.language.get(symbol.file_id) == "typescript"
+
+    def _family(self, member: SymbolRow) -> list[SymbolRow]:
+        """The same member further up and further down the hierarchy.
+
+        `router.add(...)` on something typed as the Router interface runs
+        whichever class implements it, and a call on one implementation is
+        still a use of what the interface promises. The TypeScript compiler
+        treats the declaration and its implementations as one symbol, and for
+        "what depends on this" that is the right answer. TypeScript only:
+        Python has no declared interfaces to go by.
+        """
+        if member.kind != "method" or not self._is_typescript(member):
+            return []
+        owner = self.by_id.get(member.parent_id)
+        if owner is None or owner.kind not in _CLASSLIKE:
+            return []
+        found = []
+        for ancestor in self._mro(owner)[1:]:
+            relative = self.children.get((ancestor.id, member.name))
+            if relative is not None:
+                found.append(relative)
+        seen = {owner.id}
+        stack = list(self.subtypes.get(owner.id, ()))
+        while stack:
+            cls = stack.pop()
+            if cls.id in seen:
+                continue
+            seen.add(cls.id)
+            relative = self.children.get((cls.id, member.name))
+            if relative is not None:
+                found.append(relative)
+            stack.extend(self.subtypes.get(cls.id, ()))
+        return found
 
     def _mro(self, cls: SymbolRow) -> list[SymbolRow]:
         """The class, then its bases depth-first, left to right.

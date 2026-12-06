@@ -1,11 +1,14 @@
-"""Find the source files in a repo and work out what Python calls them."""
+"""Find the source files in a repo and work out what each one is called as a module."""
 
 import hashlib
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-LANGUAGES = {".py": "python"}
+from atlas.parsing.typescript import SUFFIXES as TYPESCRIPT_SUFFIXES
+from atlas.parsing.typescript import module_for_path
+
+LANGUAGES = {".py": "python", **dict.fromkeys(TYPESCRIPT_SUFFIXES, "typescript")}
 
 # generated or vendored blobs. nothing useful to index and slow to walk
 MAX_FILE_BYTES = 1_500_000
@@ -84,6 +87,11 @@ def discover(root: Path) -> list[SourceFile]:
     for path in paths:
         if (root / path).stat().st_size > MAX_FILE_BYTES:
             continue
-        module, is_package = module_name(path, package_dirs)
-        found.append(SourceFile(path, LANGUAGES[PurePosixPath(path).suffix], module, is_package))
+        language = LANGUAGES[PurePosixPath(path).suffix]
+        if language == "python":
+            module, is_package = module_name(path, package_dirs)
+        else:
+            # TypeScript has no packages to walk up through: a file is its path
+            module, is_package = module_for_path(path)
+        found.append(SourceFile(path, language, module, is_package))
     return found

@@ -3,6 +3,7 @@ import re
 import snowballstemmer
 
 _WORD = re.compile(r"\w+")
+_JS_TEST_FILE = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
 
 # closed-class words only. nothing here is tuned to a particular codebase, and
 # words like "get" or "set" stay in because they mean something in code
@@ -108,7 +109,10 @@ def is_test_path(path: str) -> bool:
     *folders, filename = path.split("/")
     return (
         "tests" in folders
+        or "__tests__" in folders
         or filename.startswith("test_")
         or filename.endswith("_test.py")
         or filename in ("tests.py", "conftest.py")
+        # app.test.ts, app.spec.tsx
+        or _JS_TEST_FILE.search(filename) is not None
     )

@@ -38,8 +38,9 @@ def weakest(a: str, b: str) -> str:
 def seeds(conn: psycopg.Connection, symbol_id: int, include_members: bool = True) -> list[int]:
     """The symbols a change to this one should be traced from.
 
-    A class stands for its methods too. Nobody calls __init__ by name: they
-    call the class, so its callers are the constructor's dependents. And a
+    A class stands for its methods too, and so does an interface. Nobody calls
+    __init__ or a constructor by name: they call the class, so its callers are
+    the constructor's dependents. And a
     name defined twice in one scope is traced as the single thing it is.
     """
     kind, name, parent_id = conn.execute(
@@ -56,14 +57,14 @@ def seeds(conn: psycopg.Connection, symbol_id: int, include_members: bool = True
                 (parent_id, name, symbol_id),
             )
         ]
-    if kind == "class" and include_members:
+    if kind in ("class", "interface", "type") and include_members:
         found += [
             row[0]
             for row in conn.execute(
                 "select id from symbols where parent_id = %s and kind = 'method'", (symbol_id,)
             )
         ]
-    if name == "__init__" and parent_id is not None:
+    if name in ("__init__", "constructor") and parent_id is not None:
         parent_kind = conn.execute(
             "select kind from symbols where id = %s", (parent_id,)
         ).fetchone()[0]

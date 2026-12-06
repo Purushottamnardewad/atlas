@@ -78,6 +78,11 @@ def test_keyword_header_repeats_the_end_of_the_name():
         ("django/test/testcases.py", False),
         ("pkg/contest.py", False),
         ("pkg/latest_news.py", False),
+        ("src/router.test.ts", True),
+        ("src/components/Button.spec.tsx", True),
+        ("src/__tests__/router.ts", True),
+        ("src/testing.ts", False),
+        ("src/contest.ts", False),
     ],
 )
 def test_is_test_path(path, expected):

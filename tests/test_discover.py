@@ -78,6 +78,31 @@ def test_discover_only_returns_source_files(tmp_path):
     assert found == {("pkg/__init__.py", "pkg", True), ("pkg/mod.py", "pkg.mod", False)}
 
 
+def test_typescript_files_are_named_after_their_path(tmp_path):
+    write_repo(
+        tmp_path,
+        {
+            "web/src/index.ts": "",
+            "web/src/api.ts": "",
+            "web/src/store/index.tsx": "",
+            "web/src/store/cache.test.ts": "",
+            "web/src/types.d.ts": "",
+            "web/src/legacy.js": "",
+        },
+    )
+
+    found = {(f.path, f.language, f.module, f.is_package) for f in discover(tmp_path)}
+
+    assert found == {
+        ("web/src/index.ts", "typescript", "web.src", True),
+        ("web/src/api.ts", "typescript", "web.src.api", False),
+        ("web/src/store/index.tsx", "typescript", "web.src.store", True),
+        # a dot would cut the module name in two
+        ("web/src/store/cache.test.ts", "typescript", "web.src.store.cache_test", False),
+        ("web/src/types.d.ts", "typescript", "web.src.types", False),
+    }
+
+
 def test_folder_that_is_not_a_repo(tmp_path):
     with pytest.raises(NotAGitRepo):
         discover(tmp_path)

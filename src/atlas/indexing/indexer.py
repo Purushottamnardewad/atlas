@@ -32,10 +32,10 @@ from atlas.graph.resolver import (
 )
 from atlas.indexing.chunker import ChunkDraft, chunk_file
 from atlas.indexing.discover import SourceFile, blob_sha, discover, head_commit
-from atlas.parsing import ParsedFile, parse_python
+from atlas.indexing.tsproject import TsProject
+from atlas.parsing import ParsedFile, parse_python, parse_typescript
+from atlas.parsing.typescript import EXTERNAL_PREFIX
 from atlas.retrieval.text import is_test_path
-
-PARSERS = {"python": parse_python}
 
 # below this, starting worker processes costs more than it saves
 _PARALLEL_THRESHOLD = 300
@@ -182,7 +182,12 @@ Parsed = tuple[ParsedFile, str, list[ChunkDraft]]
 def _parse_one(job: tuple[str, SourceFile]) -> Parsed:
     root, source = job
     data = Path(root, source.path).read_bytes()
-    parsed = PARSERS[source.language](data, source.module, source.is_package)
+    if source.language == "python":
+        parsed = parse_python(data, source.module, source.is_package)
+    else:
+        # .tsx needs its own grammar: <T>value is a cast in one and a tag in the other
+        tsx = source.path.endswith("x")
+        parsed = parse_typescript(data, source.module, source.is_package, tsx=tsx)
     # hash what was actually parsed, the file may have been saved again since
     return parsed, blob_sha(data), chunk_file(data, source.path, parsed)
 
@@ -324,8 +329,20 @@ def _rebuild_edges(
     def rows(query: str) -> list[tuple]:
         return conn.execute(query, (repo_id,)).fetchall()
 
+    files = [
+        FileRow(*r) for r in rows("select id, path, module, language from files where repo_id = %s")
+    ]
+    imports = [
+        (file_id, ImportRow(*r))
+        for file_id, *r in rows(
+            "select file_id, scope_id, module, name, alias, is_star, line"
+            " from imports where repo_id = %s order by id"
+        )
+    ]
+    _map_into_repo(conn, repo_id, files, imports)
+
     resolution = Resolver(
-        files=[FileRow(*r) for r in rows("select id, path, module from files where repo_id = %s")],
+        files=files,
         symbols=[
             SymbolRow(*r)
             for r in rows(
@@ -333,13 +350,7 @@ def _rebuild_edges(
                 " from symbols where repo_id = %s order by id"
             )
         ],
-        imports=[
-            ImportRow(*r)
-            for r in rows(
-                "select scope_id, module, name, alias, is_star, line"
-                " from imports where repo_id = %s order by id"
-            )
-        ],
+        imports=[row for _, row in imports],
         refs=[
             RefRow(*r)
             for r in rows(
@@ -357,6 +368,31 @@ def _rebuild_edges(
         [(repo_id, e.kind, e.src_id, e.dst_id, e.line, e.confidence) for e in resolution.edges],
     )
     return resolution
+
+
+def _map_into_repo(
+    conn: psycopg.Connection,
+    repo_id: int,
+    files: list[FileRow],
+    imports: list[tuple[int, ImportRow]],
+) -> None:
+    """Point TypeScript imports like `@/lib/api` at the file they mean.
+
+    The parser can only work out relative imports. The rest depend on tsconfig
+    paths and on which workspace packages exist, so they are stored as written
+    and mapped here, on every run, from the configuration as it is now.
+    """
+    typescript = {f.id: f.path for f in files if f.language == "typescript"}
+    if not typescript:
+        return
+    root = Path(conn.execute("select root_path from repos where id = %s", (repo_id,)).fetchone()[0])
+    if not root.is_dir():
+        return
+    project = TsProject(root, {f.module for f in files if f.language == "typescript"})
+    for file_id, row in imports:
+        if file_id in typescript and row.module.startswith(EXTERNAL_PREFIX):
+            written = row.module.removeprefix(EXTERNAL_PREFIX)
+            row.module = project.resolve(typescript[file_id], written) or row.module
 
 
 def _fill_totals(conn: psycopg.Connection, repo_id: int, report: IndexReport) -> None:

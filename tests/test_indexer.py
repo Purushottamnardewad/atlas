@@ -298,3 +298,83 @@ def test_index_written_by_an_older_version_is_rebuilt(db, tmp_path):
     assert (report.files_parsed, report.files_unchanged) == (4, 0)
     assert report.chunks == 9
     assert index_repo(db, root).files_parsed == 0
+
+
+WEB = {
+    "web/tsconfig.json": '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }',
+    "web/src/lib/api.ts": """
+        export interface Repo { name: string }
+
+        /** Every indexed repository. */
+        export async function listRepos(): Promise<Repo[]> {
+          return (await fetch("/repos")).json()
+        }
+    """,
+    "web/src/App.tsx": """
+        import { listRepos, type Repo } from "@/lib/api"
+        import { useEffect } from "react"
+
+        export function App() {
+          useEffect(() => { void listRepos() }, [])
+          return <main />
+        }
+    """,
+    "web/src/App.test.tsx": """
+        import { App } from "./App"
+
+        test("renders", () => { render(<App />) })
+    """,
+    "server.py": "def serve():\n    pass\n",
+}
+
+
+def test_typescript_is_indexed_next_to_python(db, tmp_path):
+    root = write_repo(tmp_path / "site", WEB)
+
+    report = index_repo(db, root)
+
+    # the tsconfig is read, not indexed
+    assert report.files_seen == 4
+    assert report.files_with_errors == 0
+    repo_id = queries.get_repo(db, "site").id
+    [found] = queries.lookup_symbol(db, repo_id, "listRepos")
+    assert (found.kind, found.path) == ("function", "web/src/lib/api.ts")
+    # the doc comment above it is part of the symbol
+    assert (found.start_line, found.end_line) == (4, 7)
+    assert found.signature == "export async function listRepos(): Promise<Repo[]>"
+    kinds = dict(
+        db.execute(
+            "select qualified_name, kind from symbols where repo_id = %s and kind <> 'module'",
+            (repo_id,),
+        )
+    )
+    assert kinds == {
+        "web.src.lib.api.Repo": "interface",
+        "web.src.lib.api.listRepos": "function",
+        "web.src.App.App": "function",
+        "server.serve": "function",
+    }
+
+    # "@/lib/api" is only a file because the tsconfig says so
+    assert caller_names(db, "site", "listRepos") == {("web.src.App.App", "high")}
+    assert caller_names(db, "site", "App.App") == {("web.src.App_test", "high")}
+    tests = db.execute(
+        "select distinct f.path from chunks c join files f on f.id = c.file_id where c.is_test"
+    ).fetchall()
+    assert tests == [("web/src/App.test.tsx",)]
+
+
+def test_a_changed_tsconfig_changes_what_imports_mean(db, tmp_path):
+    root = write_repo(tmp_path / "site", WEB)
+    index_repo(db, root)
+    assert caller_names(db, "site", "listRepos") == {("web.src.App.App", "high")}
+
+    # the alias now points somewhere that has no such file. App.tsx itself is
+    # untouched, and its import still has to stop resolving
+    (root / "web/tsconfig.json").write_text(
+        '{ "compilerOptions": { "paths": { "@/*": ["./elsewhere/*"] } } }'
+    )
+    (root / "web/src/extra.ts").write_text("export const x = () => 1\n")
+    index_repo(db, root)
+
+    assert caller_names(db, "site", "listRepos") == set()

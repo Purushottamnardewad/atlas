@@ -162,6 +162,40 @@ def test_the_trail_stops_at_a_module_that_imports(shop):
 
 
 @pytest.mark.db
+def test_an_interface_stands_for_its_methods_too(db, tmp_path):
+    root = write_repo(
+        tmp_path / "ts",
+        {
+            "src/store.ts": """
+                export interface Store { get(key: string): string }
+                export class Memory implements Store {
+                  constructor(private size: number) {}
+                  get(key: string) { return key }
+                }
+            """,
+            "src/app.ts": """
+                import { Memory, type Store } from "./store"
+
+                export function read(store: Store) { return store.get("a") }
+                export function build() { return new Memory(10) }
+            """,
+        },
+    )
+    index_repo(db, root)
+    repo_id = queries.get_repo(db, "ts").id
+
+    def direct(name: str) -> set[str]:
+        [symbol] = queries.lookup_symbol(db, repo_id, name)
+        found = dependents(db, symbol.id, depth=1)
+        return {d.symbol.qualified_name for d in found if d.symbol.kind != "module"}
+
+    # read() only says Store, and a change to Memory.get reaches it all the same
+    assert direct("Memory.get") == {"src.app.read"}
+    assert direct("Store") == {"src.app.read", "src.store.Memory"}
+    # nobody writes `constructor`: whoever builds a Memory depends on it
+    assert direct("Memory.constructor") == {"src.app.build"}
+
+
 def test_recursion_and_cycles_end(db, tmp_path):
     root = write_repo(
         tmp_path / "loop",
