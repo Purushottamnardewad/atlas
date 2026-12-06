@@ -275,6 +275,23 @@ def test_the_symbol_name_and_path_count_as_evidence():
     assert checked.unsupported == []
 
 
+def test_a_name_glued_to_a_format_directive_is_still_found():
+    lookup = excerpt_of(
+        PRICING,
+        "shop.pricing.find",
+        {
+            20: "def find(field, value):",
+            21: '    return {"%s__iexact" % field: value, "%(key)s": 1}',
+        },
+    )
+    (checked,) = check(
+        claim("`find` builds an `__iexact` lookup and a `key` entry.", (PRICING, 20, 21)),
+        excerpts=[lookup],
+    )
+
+    assert checked.unsupported == []
+
+
 def test_which_words_count_as_names():
     text = "`Money.rounded()` returns `None` when retry_count is 0, unlike JavaScript."
 

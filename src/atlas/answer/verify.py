@@ -36,6 +36,9 @@ from atlas.answer.model import (
 
 _CODE_SPAN = re.compile(r"`([^`]+)`")
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# "%s__iexact" names __iexact, not s__iexact. the directive goes, and the name
+# inside a %(name)s stays
+_FORMAT_DIRECTIVE = re.compile(r"%(?:\((\w+)\))?[sdrif]")
 # outside backticks only names with an underscore are taken to be code.
 # CamelCase would catch JavaScript and PostgreSQL
 _SNAKE = re.compile(r"\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b")
@@ -110,6 +113,7 @@ def check_claims(
                         symbols.append(excerpt.qualified_name)
                 cited = "\n".join(shown[path].get(n, "") for n in range(first, last + 1))
                 evidence.update(_IDENTIFIER.findall(cited))
+                evidence.update(_IDENTIFIER.findall(_FORMAT_DIRECTIVE.sub(r" \1 ", cited)))
                 evidence.update(_IDENTIFIER.findall(path))
                 for name in symbols:
                     evidence.update(name.split("."))
