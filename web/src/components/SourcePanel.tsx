@@ -51,8 +51,10 @@ export function SourcePanel({ repo, place, onClose }: Props) {
     <aside className="source" aria-label="Source">
       <header>
         <code title={place.path}>{where(place)}</code>
-        <button type="button" className="quiet" onClick={onClose} aria-label="Close source">
-          Close
+        <button type="button" className="quiet" onClick={onClose} aria-label="Close source" title="Close">
+          <svg viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M1.5 1.5l9 9m0-9l-9 9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
         </button>
       </header>
       {error && <p className="error">{error}</p>}

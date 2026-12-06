@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 import { ApiError, listRepos, type Place, type Repo } from "./api";
 import { AskView } from "./components/AskView";
 import { ImpactView } from "./components/ImpactView";
+import { Logo } from "./components/Logo";
 import { SearchView } from "./components/SearchView";
 import { SourcePanel } from "./components/SourcePanel";
 import { count } from "./format";
@@ -34,18 +36,33 @@ export function App() {
 
   const repo = repos?.find((r) => r.name === chosen) ?? repos?.[0] ?? null;
 
+  // The source panel slides in and out, and the column moves aside for it,
+  // where the browser can animate between two layouts. Elsewhere it just changes.
+  function show(next: Place | null) {
+    const moves = (place === null) !== (next === null);
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (!moves || still || !document.startViewTransition) {
+      setPlace(next);
+      return;
+    }
+    document.startViewTransition(() => flushSync(() => setPlace(next)));
+  }
+
   function choose(name: string) {
     localStorage.setItem(REMEMBERED, name);
     setChosen(name);
     // the lines on show belong to the repo we are leaving
-    setPlace(null);
+    show(null);
   }
 
   return (
     <div className={place ? "page with-source" : "page"}>
       <main>
         <header className="top">
-          <h1>Atlas</h1>
+          <h1>
+            <Logo />
+            Atlas
+          </h1>
           {repos && repos.length > 0 && repo && (
             <label className="repo">
               <select value={repo.name} onChange={(e) => choose(e.target.value)} aria-label="Repository">
@@ -78,7 +95,12 @@ export function App() {
 
         {repo && (
           <>
-            <nav className="tabs" role="tablist">
+            <nav
+              className="tabs"
+              role="tablist"
+              style={{ "--count": TABS.length, "--at": TABS.findIndex((t) => t.id === tab) } as CSSProperties}
+            >
+              <span className="thumb" aria-hidden="true" />
               {TABS.map((t) => (
                 <button
                   key={t.id}
@@ -94,18 +116,18 @@ export function App() {
             </nav>
             {/* all three stay mounted so switching tabs does not throw away a paid answer */}
             <section hidden={tab !== "ask"}>
-              <AskView repo={repo} onOpen={setPlace} />
+              <AskView repo={repo} onOpen={show} />
             </section>
             <section hidden={tab !== "search"}>
-              <SearchView repo={repo} onOpen={setPlace} />
+              <SearchView repo={repo} onOpen={show} />
             </section>
             <section hidden={tab !== "impact"}>
-              <ImpactView repo={repo} onOpen={setPlace} />
+              <ImpactView repo={repo} onOpen={show} />
             </section>
           </>
         )}
       </main>
-      {repo && place && <SourcePanel repo={repo.name} place={place} onClose={() => setPlace(null)} />}
+      {repo && place && <SourcePanel repo={repo.name} place={place} onClose={() => show(null)} />}
     </div>
   );
 }
