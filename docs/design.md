@@ -95,8 +95,9 @@ Some choices worth knowing about:
 - Errors before the stream starts (no such repo, no API key, nothing embedded) are
   ordinary status codes. After that the status line is gone, so a failure is an `error`
   event in place of `answer`.
-- If the reader disconnects, the model call already in flight still finishes. It is paid
-  for either way.
+- If the reader disconnects, the model call already in flight still finishes, since it
+  is paid for either way, but no call is made after it. The web UI's Stop button works
+  by closing the connection.
 - `/source` reads the index, not the disk, so it shows the lines the citations were
   checked against even if the working tree has moved on.
 - `impact` on a name several symbols share returns 409 with the candidates.

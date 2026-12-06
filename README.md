@@ -365,7 +365,13 @@ Three tabs:
 Every `file:line` anywhere in the page opens those lines in a panel on the right, read
 from the index through `/source`, so what you see is the text the citation was checked
 against. Clicking through the citations is the point of the page: the answer is only as
-good as the lines under it, and they are one click away.
+good as the lines under it, and they are one click away. The panel colours Python and
+TypeScript, and Escape closes it.
+
+While a question is out, Ask becomes **Stop**. Stopping closes the stream, and the server
+makes no model call after the one already under way, which is still billed. An answer
+copies as plain text with its citations, and the panel copies its `path:lines`. The tabs
+take the arrow keys. The page follows the system's light or dark setting.
 
 To work on the UI, run the two servers side by side. The Vite dev server passes API
 calls on to `atlas serve`, so there is no CORS to set up:
@@ -394,8 +400,9 @@ The ones that matter most. The rest are in
   be the real test and has not been run.
 - **One follow-up fetch, by name.** When search brings back a caller and not the function
   itself, the answer says so and the function is fetched. That works when the answer
-  names it. When it points at a class whose methods were left out, or names nothing, the
-  answer still stops there. Measured with Sonnet 5.5 and Haiku 5.5, not with Opus 5.5.
+  names it, or names its class, whose two top-ranked methods then come along. When it
+  names nothing, the answer still stops there. Measured with Sonnet 5.5 and Haiku 5.5,
+  not with Opus 5.5, and the class part only on Haiku's dev half.
 - **TypeScript method calls on inferred types are missed**, so `impact` on a method that
   mostly arrives as a callback argument lists too few dependents. Plain JavaScript is not
   indexed at all.
@@ -461,6 +468,7 @@ web/
   src/api.ts          the API's shapes and calls, the event stream
   src/sse.ts          server-sent events over fetch
   src/askState.ts     where an answer has got to
+  src/highlight.ts    colours for Python and TypeScript in the source panel
   src/components/     the three tabs, the answer, the source panel
 benchmarks/
   django-5.1/         questions, gold answers, saved runs, impact gold
