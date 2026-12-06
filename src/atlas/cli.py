@@ -12,6 +12,7 @@ from atlas.config import get_settings
 from atlas.db import connect, migrate
 from atlas.embedding import Embedder, EmbedderError, get_embedder
 from atlas.embedding import store as embedding_store
+from atlas.embedding.shared import SharedEmbedder
 from atlas.eval import answers as answer_eval
 from atlas.eval import benchmark as bench
 from atlas.eval import impact as impact_eval
@@ -395,6 +396,21 @@ def ask(
     _print_answer(answer)
 
 
+@app.command()
+def serve(
+    host: str = typer.Option("127.0.0.1", "--host", help="Address to listen on."),
+    port: int = typer.Option(8000, "--port", "-p"),
+) -> None:
+    """Run the HTTP API. Interactive docs are at /docs.
+
+    It listens on this machine only unless told otherwise. There is no login,
+    and /ask spends money on every call, so don't put it on an open network.
+    """
+    import uvicorn
+
+    uvicorn.run("atlas.api.app:create_app", factory=True, host=host, port=port)
+
+
 def _print_answer(answer: Answer) -> None:
     if answer.target:
         direct = sum(1 for d in answer.dependents if d.distance == 1)
@@ -724,7 +740,7 @@ def eval_answers(
             raise typer.Exit(1)
         items = answer_eval.items_of(loaded, gold, tracks, split)
         lines = answer_eval.gold_lines(conn, items)
-        shared = answer_eval.SharedEmbedder(lambda: _build_embedder(embedder))
+        shared = SharedEmbedder(lambda: _build_embedder(embedder))
         try:
             # fails here, before any money is spent, if the repo has no embeddings
             context = registry.Context(conn, repo_id, shared.get)

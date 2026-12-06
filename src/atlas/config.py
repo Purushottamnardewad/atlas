@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     # empty picks the value tuned for the embedder, see atlas.answer.pipeline
     min_similarity: float | None = None
 
+    # `atlas serve`. origins a browser may call the API from, for a web UI
+    # served from somewhere else: ATLAS_CORS_ORIGINS='["http://localhost:5173"]'
+    cors_origins: list[str] = []
+    # database connections kept for requests. each request holds one while it runs
+    api_pool_size: int = 8
+
 
 @lru_cache
 def get_settings() -> Settings:

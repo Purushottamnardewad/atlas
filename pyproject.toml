@@ -7,13 +7,16 @@ requires-python = ">=3.12"
 license = { text = "MIT" }
 dependencies = [
     "anthropic>=2.14.0",
+    "fastapi>=0.115",
     "httpx>=0.29.0",
+    "psycopg-pool>=3.2",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.6",
     "snowballstemmer>=3.1.1",
     "tree-sitter>=0.27.0",
     "tree-sitter-python>=0.25.0",
     "typer>=0.15",
+    "uvicorn>=0.32",
 ]
 
 [project.scripts]
@@ -47,8 +50,8 @@ src = ["src", "tests"]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.flake8-bugbear]
-# typer declares options as call defaults, which B008 would flag everywhere
-extend-immutable-calls = ["typer.Option", "typer.Argument"]
+# typer and fastapi declare parameters as call defaults, which B008 would flag everywhere
+extend-immutable-calls = ["typer.Option", "typer.Argument", "fastapi.Depends", "fastapi.Query"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

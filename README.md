@@ -42,7 +42,7 @@ Work in progress. Python repositories first, TypeScript after.
 - [x] Chunking, embeddings, hybrid retrieval
 - [x] Impact analysis
 - [x] Grounded answers with verified citations
-- [ ] API
+- [x] HTTP API
 - [ ] Web UI
 - [ ] TypeScript support
 
@@ -260,6 +260,63 @@ and checking them is this project's job.
 What the check proves is narrow, and worth being exact about: a citation points at real
 lines the model saw, and the names in the statement are in those lines. It does not
 prove the statement describes the lines correctly. That is measured separately, below.
+
+## HTTP API
+
+```bash
+uv run atlas serve          # http://127.0.0.1:8000, interactive docs at /docs
+```
+
+| | |
+|---|---|
+| `GET /health` | is the server up, can it reach the database |
+| `GET /repos` | indexed repositories, with file and symbol counts |
+| `GET /repos/{repo}/search?q=...` | ranked symbols for a question. `k`, `retriever` |
+| `GET /repos/{repo}/symbols?q=...` | symbols by part of a name |
+| `GET /repos/{repo}/impact?symbol=...` | dependents from the graph. `depth`, `confidence` |
+| `GET /repos/{repo}/source?path=...&start=&end=` | lines of a file, as indexed |
+| `POST /repos/{repo}/ask` | a checked answer, as JSON |
+| `POST /repos/{repo}/ask/stream` | the same answer, as server-sent events |
+
+```console
+$ curl -sN localhost:8000/repos/django/ask/stream -H 'content-type: application/json' \
+       -d '{"question": "Where is the session cookie set on the response?"}'
+ 0.0s  routed     {"mode": "search", "target": null}
+ 0.4s  retrieved  {"excerpts": [{"path": "django/contrib/sessions/middleware.py", ...}, ...]}
+ 0.4s  writing    {"attempt": 1, "model": "claude-opus-5-5"}
+ 5.8s  checked    {"attempt": 1, "statements": 4, "citations": 6, "failed_citations": 0,
+                   "flagged_statements": 1, "passed": false}
+ 5.8s  writing    {"attempt": 2, "model": "claude-opus-5-5"}
+10.4s  checked    {"attempt": 2, "statements": 4, "citations": 6, "failed_citations": 0,
+                   "flagged_statements": 0, "passed": true}
+10.4s  answer     {"status": "answered", "statements": [...], "usage": {...}}
+```
+
+(Times added, payloads shortened.) That run is one where the first draft named something
+its cited lines did not contain and went back once.
+
+**The stream does not send the model's words as they are written.** That is the usual
+thing to stream, and here it would mean showing text nobody has checked, then taking
+some of it back a few seconds later. So the stream carries what is known to be true at
+each moment: where the question was routed, which code was retrieved (useful to look at
+while waiting, since it is on screen in under half a second), how the check went, and
+then the statements that passed. An answer takes 7 seconds on average, about 10 when it
+goes back for a second try.
+
+Some choices worth knowing about:
+
+- Errors before the stream starts (no such repo, no API key, nothing embedded) are
+  ordinary status codes. After that the status line is gone, so a failure is an `error`
+  event in place of `answer`.
+- If the reader disconnects, the model call already in flight still finishes. It is paid
+  for either way.
+- `/source` reads the index, not the disk, so it shows the lines the citations were
+  checked against even if the working tree has moved on.
+- `impact` on a name several symbols share returns 409 with the candidates.
+- Search and impact need no API key. `ask` returns 503 and says so if there is none.
+- There is no login and no rate limit, and every `ask` costs a few cents. The server
+  binds to 127.0.0.1 by default. Leave it there.
+- Browsers on another origin are refused unless `ATLAS_CORS_ORIGINS` lists them.
 
 ## How the call graph is built
 
@@ -678,6 +735,9 @@ src/atlas/
     verify.py         checking citations and names against the repository
     route.py          search question or dependency question
     pipeline.py       route, retrieve, gate, write, check, repair, settle
+  api/
+    app.py            FastAPI routes, the event stream
+    schemas.py        what the API returns
   eval/
     benchmark.py      loading questions, resolving gold answers
     metrics.py        hit@k, mrr, bootstrap intervals

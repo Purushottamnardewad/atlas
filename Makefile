@@ -1,4 +1,4 @@
-.PHONY: install up down migrate test lint fmt bench
+.PHONY: install up down migrate serve test lint fmt bench
 
 install:
 	uv sync
@@ -11,6 +11,9 @@ down:
 
 migrate:
 	uv run atlas db migrate
+
+serve:
+	uv run atlas serve
 
 test:
 	uv run pytest
