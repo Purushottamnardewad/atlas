@@ -16,13 +16,17 @@ git repo -> tree-sitter -> symbols + call/import graph --+
                  |                                       +--> Postgres (pgvector + BM25)
                  +--> chunks -> embeddings --------------+
 
-question -> hybrid retrieval -> graph expansion -> LLM answer -> citation check
+question -> hybrid retrieval -> excerpts -> Claude -> citation check -> answer
+             (or the graph, for "what depends on this")
 ```
 
 - **Structure**: tree-sitter parses each file into symbols, plus import, call and
   inheritance edges between them.
-- **Retrieval**: keyword search and vector search over symbol-level chunks, fused, then
-  widened along the graph.
+- **Retrieval**: keyword search and vector search over symbol-level chunks, fused.
+- **Answers**: Claude writes a few statements from the code the search found, each with
+  the lines that show it. A program then checks every citation against the repository,
+  sends the answer back once if something fails, and drops what still fails. When the
+  code isn't there, the answer is that it isn't there.
 - **Impact questions**: answered by walking the graph backwards from the symbol. The model
   explains the result, it doesn't make up the dependents.
 - **Evaluation**: a benchmark on a real open-source repo, compared against grep,
@@ -37,7 +41,7 @@ Work in progress. Python repositories first, TypeScript after.
 - [x] Eval harness and baselines
 - [x] Chunking, embeddings, hybrid retrieval
 - [x] Impact analysis
-- [ ] Grounded answers with verified citations
+- [x] Grounded answers with verified citations
 - [ ] API
 - [ ] Web UI
 - [ ] TypeScript support
@@ -62,6 +66,14 @@ more packages (PyTorch among them), which are kept out of the base install:
 ```bash
 uv sync --extra local
 ```
+
+`atlas ask` calls the Claude API and needs a key. Put it in `.env`, which git ignores:
+
+```
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+Indexing, search, `atlas impact` and the retrieval benchmark run without one.
 
 ## Indexing a repository
 
@@ -187,6 +199,67 @@ All three give matches in test files half the weight of matches elsewhere. Tests
 the vocabulary of the code they test, usually more densely, and without this they take
 about half of the top ten. The `-all` variants (`keyword-all`, `vector-all`,
 `hybrid-all`) switch that off.
+
+## Asking questions
+
+```console
+$ uv run atlas ask "Where is the CSRF token from the form compared against the cookie?"
+The comparison happens in `CsrfViewMiddleware._check_token`. It reads the cookie secret via
+`self._get_secret(request)` and takes the form token from
+`request.POST.get("csrfmiddlewaretoken", "")`. It then calls
+`_does_token_match(request_csrf_token, csrf_secret)` and raises `RejectRequest` if they do
+not match. [1][2][3]
+`_does_token_match` unmasks the request token with `_unmask_cipher_token` when its length is
+`CSRF_TOKEN_LENGTH`. It then compares it to the secret using `constant_time_compare`. [4][5]
+...
+
+[1] django/middleware/csrf.py:349-354  CsrfViewMiddleware._check_token
+[2] django/middleware/csrf.py:365-368  CsrfViewMiddleware._check_token
+[3] django/middleware/csrf.py:397-399  CsrfViewMiddleware._check_token
+[4] django/middleware/csrf.py:143  csrf._does_token_match
+[5] django/middleware/csrf.py:154-157  csrf._does_token_match
+...
+claude-opus-5-5, 1 call, 6,828 tokens in, 680 out, $0.041
+
+$ uv run atlas ask "Where are GraphQL queries resolved?"
+No answer: I looked for GraphQL schema, resolver or query-execution code and found none;
+the excerpts only show Django ORM `resolve_expression` methods (e.g.
+`Query.resolve_expression`, `WhereNode._resolve_node`), which resolve SQL expressions
+rather than GraphQL queries.
+```
+
+What happens between the question and that output:
+
+1. **Route.** A question that asks about dependents and names a symbol the index knows
+   ("What depends on `Paginator.page`?") goes to the graph. Everything else goes to
+   search. A name that matches several symbols gets the list back instead of a guess.
+2. **Retrieve.** The top ten symbols from hybrid search, as excerpts: the symbol's own
+   lines, each with its real line number, and a note wherever lines were left out. For a
+   dependency question the excerpts are the target and a few lines around each place
+   that uses it, and the list of dependents comes from the graph, not the model.
+3. **Gate.** If the closest chunk in the index is further from the question than any
+   answerable question on the dev half was, stop here. No model call.
+4. **Write.** Claude returns JSON: whether the excerpts answer the question, a few
+   statements each with file and line citations, and what it could not find. The shape
+   is enforced by the API, so there is nothing to parse out of prose.
+5. **Check.** For every citation: the file exists, the lines exist, and every line was
+   in an excerpt the model was shown. Then every identifier the statement puts in
+   backticks has to occur in the lines cited for it (or be the name of the function
+   those lines are in). No model is involved in this step.
+6. **Repair, once.** If anything failed, the model gets the same question again with
+   its failures listed. The better of the two drafts is kept.
+7. **Settle.** Citations that still fail are removed, a statement left with none is
+   dropped, and a statement that names something its lines don't contain is shown with
+   a warning. If nothing is left, the answer is "no answer".
+
+Claude's own citations feature was the obvious alternative. It guarantees that a quoted
+span exists in a document, which is weaker than what step 5 checks, and the API does not
+allow it together with structured output. So the citations here are plain line numbers,
+and checking them is this project's job.
+
+What the check proves is narrow, and worth being exact about: a citation points at real
+lines the model saw, and the names in the statement are in those lines. It does not
+prove the statement describes the lines correctly. That is measured separately, below.
 
 ## How the call graph is built
 
@@ -388,6 +461,92 @@ uv run atlas eval impact benchmarks/httpx
 uv run atlas eval impact benchmarks/django-5.1
 ```
 
+### Answers
+
+Three sets of questions go through `atlas ask` end to end with Claude Opus 5.5: the 126
+curated questions, 20 dependency questions made from the impact gold ("What depends on
+`X`?"), and 40 questions about things Django does not have (GraphQL, JWT, a task queue,
+soft delete, ...), about half of them close to something it does have. The prompt was
+written and changed once using the dev half only. These are the numbers for the test
+half, which it had not been run on before:
+
+| | test half |
+|---|---|
+| answerable questions answered (64) | 0.95 [0.89, 1.00] |
+| answer cites the right code | 0.80 [0.69, 0.89] |
+| right code was among the excerpts | 0.80 [0.69, 0.89] |
+| questions about things that aren't there, declined (17) | 17 of 17 |
+| dependency questions answered (7) | 7 of 7 |
+| citations in first drafts that pass the check (448) | 100% |
+| statements sent back because of a name not in the cited lines | 14 of 293 |
+| statements in final answers / dropped / shown with a warning | 293 / 0 / 0 |
+| statements a second model found fully backed by their lines | 80.9% |
+| ... partly backed / not backed | 19.1% / 0% |
+| cost and time for one answered question | $0.046, 7.4 s |
+
+**The ceiling is the search.** "Cites the right code" equals "right code was among the
+excerpts" on both halves: whenever the search brought the gold function back, the answer
+cited it. The other 13 questions are the interesting ones, because the model is holding
+ten excerpts of related code and a question it probably knows the answer to from
+training. In 3 it gave no answer. In 10 it answered the part the excerpts did cover and
+said what was missing ("the body of `get_available_name` is not shown, so the excerpts
+don't confirm that it uses `get_alternative_name`"). In none did it answer as if nothing
+was missing. The dev half split 5, 8 and 0.
+
+**Refusing.** All 40 questions about absent features were declined over the two halves,
+12 by the similarity gate before any model call and 28 by the model. Forty out of forty
+still leaves room for a true rate anywhere above about 92%. The gate is cheap and weak
+by design: its threshold is the highest that turned away no answerable dev question.
+
+**What the checker caught.** Very little, with this model. Of 919 citations in first
+drafts over both halves, one pointed at a line that had not been shown. The name check
+did more: about one answer in six went back for a second try because a statement named
+something its cited lines did not contain, and every one came back clean. Mostly the fix
+was to cite the extra line, sometimes to drop the name. A few flags were for sentences
+like "registered without `wrap`", where the name is absent on purpose; those cost a
+second call and nothing else. I have not run a smaller model, where I would expect the
+checker to matter more.
+
+**Do the lines say what the statement says?** The checker cannot tell, so a second model
+(Sonnet 5.5) reads each statement next to only the lines it cites and answers yes, partly
+or no. This is where reading the failures paid off. On the first dev run 65% of
+statements came back "yes" and 34% "partly". The "partly" reasons fell into three groups:
+a range too tight to include the `if` or `return` the statement mentions, a statement
+saying what a function does when only a call to it was shown, and dependency answers
+restating counts ("six direct dependents") that come from the graph and cannot be read
+off any line. The prompt was changed for all three: cite every line the statement rests
+on, say that a function is called and not what it does inside, and leave the counting to
+the graph. On the same dev questions:
+
+| dev half | before | after |
+|---|---|---|
+| statements fully backed, all | 64.9% | 83.2% |
+| ... search answers | 71.1% | 84.9% |
+| ... dependency answers | 37.5% | 75.0% |
+| answers citing the right code | 0.79 | 0.79 |
+
+A model grading a model needs checking too. Reading 24 of the test verdicts (14 "partly",
+10 "yes") against the code: the 10 "yes" were right. In all 14 "partly" the judge's
+reason was accurate, and none of the statements was wrong about the code. What was
+missing was context outside the cited lines: which function the lines belong to, the
+loop around them, the other half of a comparison. Two were also loosely worded (a
+condition left out, "positionally" where the code says "by reference"). The two "no"
+verdicts on the dev half were both the judge misreading: one tripped on "this reverses
+...", the other claimed `TemplateView` does not inherit from `View`. So "partly" is
+mostly a measure of how tight the citations are, and 81% is a floor on how often a
+reader who opens only the cited lines sees everything the statement says.
+
+```bash
+uv run atlas eval answers benchmarks/django-5.1 -t curated -t unanswerable -t impact --split test
+uv run atlas eval judge benchmarks/django-5.1 --judge claude-sonnet-5-5 --split test
+uv run atlas eval answers-report benchmarks/django-5.1 --split test     # free
+```
+
+`eval answers` says what the run will cost and asks before starting, saves after every
+answer and picks up where it stopped. Both halves, the dev re-run and the judging came
+to about $15. Every answer, every draft and every verdict with its reason is in
+[benchmarks/django-5.1/results/answers](benchmarks/django-5.1/results/answers).
+
 ### Graph expansion: tried, not kept
 
 The plan was to widen search results along the graph: add the callers and callees of
@@ -433,6 +592,27 @@ retriever beats another.
 - A commit's gold answer is every function it touched, including the odd incidental one.
   That lowers scores for everything equally, so comparisons still hold.
 
+Limits of the answer numbers in particular:
+
+- **Django is in the model's training data.** The check makes sure every statement is
+  tied to lines the model was shown, and the judge found none that the lines did not
+  back at all, but the model still knows where things are. It shows in the "not covered"
+  notes, which often name the function the search missed. Those notes are not checked
+  against anything. A private codebase would be the real test.
+- **"Cites the right code" is about location.** It says the answer points at the gold
+  function, not that the explanation of it is correct. The judge covers part of that
+  gap and is itself a model.
+- **The judge only sees cited lines.** It cannot tell a statement that is wrong from one
+  that is true but under-cited, which is why "partly" needed reading by hand, and the
+  hand reading was 24 verdicts.
+- **Small sets.** 17 unanswerable and 7 dependency questions on the test half. Dependency
+  answers have no gold of their own: the dependents are scored in the graph section, the
+  explanation only by the checker and the judge.
+- **One retrieval pass.** In 8 of the 13 test questions the search missed, the note said
+  the body of a method was not shown: the search had found the class or a caller. Letting
+  the model ask for the lines it names would be the next thing to try. It is not built.
+- **One model, one judge.** No comparison across models yet.
+
 ## Layout
 
 ```
@@ -461,12 +641,21 @@ src/atlas/
     vector.py         pgvector search
     hybrid.py         reciprocal rank fusion
     grep.py, bm25.py  baselines
+  answer/
+    excerpts.py       the code put in front of the model, with real line numbers
+    prompt.py         what the model is told
+    claude.py         the one place that calls the Claude API
+    verify.py         checking citations and names against the repository
+    route.py          search question or dependency question
+    pipeline.py       route, retrieve, gate, write, check, repair, settle
   eval/
     benchmark.py      loading questions, resolving gold answers
     metrics.py        hit@k, mrr, bootstrap intervals
     runner.py         run a retriever, score it, save the run
     mine.py           questions from fix commits
     impact.py         dependents according to jedi, and scoring against them
+    answers.py        asking the benchmark's questions for real and scoring the answers
+    judge.py          a second model reads each statement against its cited lines
   db/
     migrate.py        small SQL migration runner
     migrations/       numbered .sql files
