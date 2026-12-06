@@ -349,6 +349,27 @@ that can be looked up, and in about half of those the search had already found t
 code and the note was about something to the side of the question (13 of 22 on dev, 18
 of 27 on test). Those are a second call that changes little.
 
+Two changes followed these runs: the gate fix above, and fetching the two best-ranked
+members of a class the note names ([failures.md](failures.md#what-the-fetch-does-not-reach)).
+The dev half was asked again with Haiku 5.5 as a check that neither broke anything. The
+saved Haiku dev run is this one:
+
+| dev half, Haiku 5.5 (62 curated, 23 absent) | fetch on, as above | with both changes |
+|---|---|---|
+| answer cites the right code | 0.85 [0.76, 0.94] | 0.89 [0.81, 0.97] |
+| ... as a count | 53 of 62 | 55 of 62 |
+| right code among the excerpts: by search + by fetch | 48 + 6 | 49 + 7 |
+| still missed: no answer / said so / silent | 3 / 5 / 0 | 2 / 4 / 0 |
+| questions a fetch happened for | 22 curated, 6 absent | 24 curated, 9 absent |
+| absent features declined | 23 of 23 | 23 of 23 |
+| calls to the model, cost | 119, $0.14 | 125, $0.14 |
+
+One more question reached the model through the search, which is the gate no longer
+turning it away, and one more through the fetch. Two questions is within what the same
+model gives from one run to the next, so this shows no harm and not a measured gain. The
+test half was not asked again: the members idea came from reading its misses, so a
+number from it would not be a clean one.
+
 What is not measured: Opus 5.5 with the step, which would have taken the spending past
 its limit; the dependency questions, which do not use it; and how well the new statements
 are backed by their lines, since the judge was not run again.
