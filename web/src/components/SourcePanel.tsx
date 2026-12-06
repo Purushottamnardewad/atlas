@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, source, type Place, type Source } from "../api";
 import { where } from "../format";
+import { highlight, languageOf } from "../highlight";
 import { CopyButton } from "./CopyButton";
 
 // lines shown around the ones that were asked for, and how many more a click adds
@@ -40,6 +41,12 @@ export function SourcePanel({ repo, place, onClose }: Props) {
       });
     return () => stop.abort();
   }, [repo, place, above, below]);
+
+  const painted = useMemo(
+    () =>
+      loaded ? highlight(loaded.lines.map((line) => line.text), languageOf(loaded.path), loaded.start_line === 1) : [],
+    [loaded],
+  );
 
   // the panel sits beside the page, not over it, so Escape closes it from anywhere
   useEffect(() => {
@@ -86,7 +93,7 @@ export function SourcePanel({ repo, place, onClose }: Props) {
           )}
           <table>
             <tbody>
-              {loaded.lines.map((line) => {
+              {loaded.lines.map((line, i) => {
                 const cited = line.number >= place.start && line.number <= place.end;
                 return (
                   <tr
@@ -95,7 +102,17 @@ export function SourcePanel({ repo, place, onClose }: Props) {
                     ref={line.number === place.start ? first : undefined}
                   >
                     <td className="number">{line.number}</td>
-                    <td className="text">{line.text}</td>
+                    <td className="text">
+                      {painted[i]?.map((token, j) =>
+                        token.kind ? (
+                          <span key={j} className={`tk-${token.kind}`}>
+                            {token.text}
+                          </span>
+                        ) : (
+                          <Fragment key={j}>{token.text}</Fragment>
+                        ),
+                      )}
+                    </td>
                   </tr>
                 );
               })}

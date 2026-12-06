@@ -32,6 +32,17 @@
   --cited: #fff6cf;
   --cited-edge: #f5c400;
 
+  /* code colours, from Xcode's default light theme */
+  --syn-keyword: #9b2393;
+  --syn-string: #c41a16;
+  --syn-comment: #5d6c79;
+  --syn-number: #1c00cf;
+  --syn-type: #3900a0;
+  --syn-typedecl: #0b4f79;
+  --syn-decl: #0f68a0;
+  --syn-builtin: #326d74;
+  --syn-attr: #815f03;
+
   --shadow-card: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px rgba(0, 0, 0, 0.04);
   --shadow-control: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.12);
   --bar: rgba(245, 245, 247, 0.8);
@@ -78,6 +89,17 @@
     --bad-soft: rgba(255, 69, 58, 0.16);
     --cited: #39331c;
     --cited-edge: #ffd60a;
+
+    /* Xcode's default dark theme, comments a little lighter to read on this panel */
+    --syn-keyword: #fc5fa3;
+    --syn-string: #fc6a5d;
+    --syn-comment: #8a96a3;
+    --syn-number: #d0bf69;
+    --syn-type: #d0a8ff;
+    --syn-typedecl: #5dd8ff;
+    --syn-decl: #41a1c0;
+    --syn-builtin: #67b7a4;
+    --syn-attr: #e0a26f;
 
     --shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-control: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -1116,6 +1138,37 @@ button.copy.copied {
 .source tr.cited td.number {
   color: var(--text);
   box-shadow: inset 3px 0 0 var(--cited-edge);
+}
+
+/* keywords are heavier, as in Xcode; SF Mono keeps the same width at any weight */
+.tk-keyword {
+  color: var(--syn-keyword);
+  font-weight: 600;
+}
+.tk-string {
+  color: var(--syn-string);
+}
+.tk-comment,
+.tk-doc {
+  color: var(--syn-comment);
+}
+.tk-number {
+  color: var(--syn-number);
+}
+.tk-type {
+  color: var(--syn-type);
+}
+.tk-typedecl {
+  color: var(--syn-typedecl);
+}
+.tk-decl {
+  color: var(--syn-decl);
+}
+.tk-builtin {
+  color: var(--syn-builtin);
+}
+.tk-attr {
+  color: var(--syn-attr);
 }
 
 .source .more {
