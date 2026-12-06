@@ -57,7 +57,9 @@ What happens between a question and the answer:
    code is looked up by name, added to the excerpts, and the question is asked again
    over the larger set. At most four symbols. A name that fits several is taken to mean
    the one in a file already among the excerpts, and is skipped if that still leaves more
-   than three. The new draft replaces the first unless nothing in it survives the check.
+   than three. A class is shown without its methods, so when the note names a class, the
+   two things defined inside it that the search ranks highest for the question come too.
+   The new draft replaces the first unless nothing in it survives the check.
 6. **Check.** For every citation: the file exists, the lines exist, and every line was
    in an excerpt the model was shown when it wrote that draft. Then every identifier the
    statement puts in backticks has to occur in the lines cited for it (or be the name of

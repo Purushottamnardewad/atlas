@@ -14,7 +14,7 @@ to fetch, and once more if the check failed. What it says is never shown
 unchecked.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 import psycopg
 
@@ -69,6 +69,11 @@ MAX_FETCHED = 4
 MAX_PER_NAME = 3
 # the fetched code together, on top of what the search brought
 FETCH_CHARS = 12000
+# a class's excerpt leaves its methods out. when a draft points at a class,
+# this many of its methods come along, the ones the search ranks highest
+MEMBERS_PER_NAME = 2
+# how far down the search's ranking those are looked for
+MEMBER_POOL = 100
 
 # cosine similarity of the closest chunk below which a question is taken to be
 # about something the repo doesn't have. tuned per embedding model on the dev
@@ -245,7 +250,13 @@ class Answerer:
         there was nothing to fetch or the second one is no use.
         """
         before = answer.excerpts
-        wanted = named_but_not_shown(self._conn, self._repo_id, draft.missing, before)
+
+        def ranking() -> list[int]:
+            return [hit.symbol_id for hit in self._retriever.search(question, MEMBER_POOL)]
+
+        wanted = named_but_not_shown(
+            self._conn, self._repo_id, draft.missing, before, ranking=ranking
+        )
         more = load_excerpts(self._conn, wanted, total=FETCH_CHARS) if wanted else []
         if not more:
             return draft, before, message
@@ -283,6 +294,7 @@ def named_but_not_shown(
     note: str,
     excerpts: list[Excerpt],
     limit: int = MAX_FETCHED,
+    ranking: Callable[[], Iterable[int]] | None = None,
 ) -> list[int]:
     """Ids of the symbols a draft's note on what is missing names, in its order.
 
@@ -291,19 +303,51 @@ def named_but_not_shown(
     in files the model is already reading, and is skipped if that still leaves
     too many. Symbols the model was shown are left out: fetching them again
     would change nothing.
+
+    A class is shown without its methods, so naming a class, shown or not,
+    usually means something inside it. `ranking` gives symbol ids in the
+    order the search puts them for the question. With it, the best-ranked few
+    of what is defined inside a named symbol follow it.
     """
     have = {(e.path, e.qualified_name) for e in excerpts}
     reading = {e.path for e in excerpts}
     wanted: list[int] = []
+    ranked: list[int] | None = None
+
+    def want(symbol_id: int, path: str, qualified_name: str) -> None:
+        if (path, qualified_name) not in have and symbol_id not in wanted:
+            wanted.append(symbol_id)
+
     for name in named_symbols(note):
         matches = lookup_symbol(conn, repo_id, name)
         matches = [m for m in matches if m.path in reading] or matches
         if len(matches) > MAX_PER_NAME:
             continue
         for match in matches:
-            if (match.path, match.qualified_name) not in have and match.id not in wanted:
-                wanted.append(match.id)
+            want(match.id, match.path, match.qualified_name)
+            if ranking is None:
+                continue
+            inside = _defined_inside(conn, repo_id, match.path, match.qualified_name)
+            inside = {i: n for i, n in inside.items() if (match.path, n) not in have}
+            if not inside:
+                continue
+            if ranked is None:
+                ranked = list(ranking())
+            for symbol_id in [i for i in ranked if i in inside][:MEMBERS_PER_NAME]:
+                want(symbol_id, match.path, inside[symbol_id])
     return wanted[:limit]
+
+
+def _defined_inside(
+    conn: psycopg.Connection, repo_id: int, path: str, qualified_name: str
+) -> dict[int, str]:
+    """id -> name of everything defined inside a symbol: methods, nested functions."""
+    rows = conn.execute(
+        "select s.id, s.qualified_name from symbols s join files f on f.id = s.file_id"
+        " where s.repo_id = %s and f.path = %s and starts_with(s.qualified_name, %s)",
+        (repo_id, path, qualified_name + "."),
+    )
+    return dict(rows.fetchall())
 
 
 def _standing(claims: list[CheckedClaim]) -> tuple[int, int]:

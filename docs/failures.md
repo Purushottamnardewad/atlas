@@ -11,7 +11,7 @@ The short version:
 |---|---|---|
 | Search | right function outside the top 10 for 13 of 64 curated and 25 of 90 commit questions | the right file is found, a neighbour of the right function is ranked above it |
 | Writing the answer | 0 of 13 answers pretended nothing was missing when search had missed | the model says which part it was not shown |
-| Fetching what is missing | 8 of 13 search misses recovered, 5 not (Sonnet 5.5) | the note names a class, and a class's excerpt leaves its methods out |
+| Fetching what is missing | 8 of 13 search misses recovered, 5 not (Sonnet 5.5) | the note points at a class or a range of lines, not at the method |
 | Similarity gate | 2 of 126 answerable questions turned away, until it was fixed | it asked an approximate index for the one nearest chunk |
 | Citation check | 1 bad citation in 919 | models do not cite lines they were not shown |
 | Name check | about 1 answer in 6 sent back, a few of them for no good reason | a name left out on purpose looks the same as a name made up |
@@ -179,11 +179,30 @@ reason:
 - **One never reached the model.** It was turned away by the gate, below.
 
 So four of the six are one gap: when the model points at a class, or at a range of lines
-that were left out, the step looks up the name and not the lines. Fetching the methods
-inside a named class, or the symbols in a line range the note quotes, is the next thing to
-try. These six are from the test half, so that change has to be designed and judged on
-the dev half, where the same shape shows up less often with Haiku: about half of its 8
-remaining misses describe the missing code in words and name nothing.
+that were left out, the step looked up the name and not what is inside it.
+
+That much is now built: when the note names a class, the two things defined inside it
+that the search ranks highest for the question are fetched as well. It was chosen on the
+dev half, and without spending anything, by putting the notes of saved first drafts
+through the lookup and counting how often the right function comes back. That is a count
+of what would reach the model, not of answers:
+
+| saved first drafts, questions the search missed | names only | with what is inside a named class |
+|---|---|---|
+| dev half, Opus 5.5 (13) | 11 | 12 |
+| dev half, Haiku 5.5 (13) | 3 | 3 |
+| test half, Sonnet 5.5 (13) | 8 | 9 |
+| test half, Opus 5.5 (13) | 8 | 9 |
+
+One more question on each set that had a class to look inside, none lost, and about 200
+characters more code per fetch. The test rows were looked at once, after the setting was
+fixed, and they say the gap is smaller to close than the four cases above made it look.
+Only `Q._combine` comes back. For `MemoryFileUploadHandler` the method that answers the
+question is the class's third-ranked, behind two that do not. The reloader's `tick` and
+`snapshot_files` are not in the first 500 results for "How does the development server
+notice that a source file was modified?" at all. And a note that gives a file path or a
+range of lines, with no name, still finds nothing. No answer run has been made with this
+in, so there is no number for what it does to answers.
 
 The step is also wasteful. It asks again whenever the note names something it can look
 up, and in 18 of 27 test questions the search had already found the right code and the
@@ -313,9 +332,10 @@ numbers every time, so skipped symbols are now counted and printed.
 
 ## What I would do next, in order
 
-1. **Fetch the methods of a class the answer points at.** Four of the six questions the
-   fetch step still misses on the test half are this. The step itself is done: it took
-   Sonnet 5.5 from 51 to 58 of 64.
+1. **Use the lines and paths an answer points at.** The fetch step took Sonnet 5.5 from
+   51 to 58 of 64 on names alone. What it still misses often says exactly where to look
+   ("lines 14-117 of `locmem.py` were left out"), and a path would also settle which of
+   several functions with one name is meant.
 2. **A larger question set, then revisit fusion.** The test half says fusion costs
    curated questions more than it gains. The dev half does not say it clearly enough to
    act on.

@@ -585,6 +585,45 @@ def test_a_vague_name_means_the_one_in_a_file_already_being_read(db, tmp_path):
 
 
 @pytest.mark.db
+def test_naming_a_class_brings_the_methods_the_search_ranks_highest(shop):
+    conn, repo_id, ids = shop
+    money, rounded, init = (
+        ids[f"shop.pricing.{n}"] for n in ("Money", "Money.rounded", "Money.__init__")
+    )
+    shown = load_excerpts(conn, [money])
+    note = "The body of `Money` (lines 7-11) was left out."
+
+    def fetch(ranking, excerpts=shown, **options):
+        return named_but_not_shown(conn, repo_id, note, excerpts, ranking=ranking, **options)
+
+    # the class is already there. what is wanted is inside it
+    assert fetch(lambda: [ids["shop.pricing.tax"], rounded, init]) == [rounded, init]
+    assert fetch(lambda: [init, rounded], limit=1) == [init]
+    # a class that was not shown comes first, then its methods
+    assert fetch(lambda: [rounded], excerpts=[]) == [money, rounded]
+    # nothing inside it ranks for this question, or nobody is ranking
+    assert fetch(lambda: []) == [] and fetch(None) == []
+    # a method that is already an excerpt is not fetched again
+    assert fetch(lambda: [rounded, init], excerpts=load_excerpts(conn, [money, rounded])) == [init]
+
+
+@pytest.mark.db
+def test_a_draft_that_points_at_a_class_gets_its_methods(shop):
+    names = ("shop.pricing.total", "shop.pricing.Money", "shop.pricing.Money.rounded")
+    pointed = draft(GOOD.claims[1], missing="How `Money` rounds is in lines 7-11, not shown.")
+    full = draft(GOOD.claims[1], claim("`rounded` rounds `cents`.", (PRICING, 10, 11)))
+    model = Scripted(pointed, full)
+
+    # the search shows two symbols and ranks a third just below them
+    answer = answerer(shop, model, names=names, k=2).ask("How is money rounded?")
+
+    assert [e.qualified_name for e in answer.fetched] == ["shop.pricing.Money.rounded"]
+    assert "def rounded(self):" not in model.messages[0]
+    assert "def rounded(self):" in model.messages[1]
+    assert answer.answered and [c.verified for c in answer.claims] == [True, True]
+
+
+@pytest.mark.db
 def test_a_refusal_is_not_an_answer(shop):
     answer = answerer(shop, Scripted(None)).ask("Where is tax worked out?")
 
