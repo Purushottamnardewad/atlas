@@ -7,8 +7,8 @@ second model reads: it gets one statement and only the lines cited for it,
 and says whether the lines back it up.
 
 A model grading a model is not ground truth. The verdicts are saved with
-their reasons so a sample can be read by a person, and the README says how
-often that person agreed.
+their reasons so a sample can be read by a person, and docs/evaluation.md says
+how often that person agreed.
 """
 
 import json

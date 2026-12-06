@@ -15,7 +15,7 @@ from atlas.retrieval.base import Hit
 from atlas.retrieval.text import code_query_terms
 
 # how much a match in test code counts next to one in the code under test.
-# see the README: on a benchmark whose answers are never tests this is pure gain,
+# see docs/evaluation.md: on a benchmark whose answers are never tests this is pure gain,
 # so it is reported as a separate step
 TEST_WEIGHT = 0.5
 

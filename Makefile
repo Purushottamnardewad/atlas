@@ -30,7 +30,7 @@ fmt:
 	uv run ruff check --fix .
 	uv run ruff format .
 
-# needs django 5.1 indexed first, see the README
+# needs django 5.1 indexed first, see docs/evaluation.md
 bench:
 	uv run atlas eval check benchmarks/django-5.1
 	uv run atlas eval run benchmarks/django-5.1
