@@ -107,10 +107,24 @@ def judge_records(
     return judged, total
 
 
-def save(path: Path, model: str, judged: list[Judged]) -> None:
-    payload = {"judge": model, "statements": [asdict(j) for j in judged]}
+def save(path: Path, model: str, judged: list[Judged], answers: set[str]) -> list[Judged]:
+    """Write the verdicts, keeping what the file already has for other answers.
+
+    answers is every answer that was just judged, so one that lost all its
+    statements since last time loses its old verdicts too. Verdicts from a
+    different judge are thrown away: two graders in one file would not add up
+    to anything.
+    """
+    kept: list[Judged] = []
+    if path.is_file():
+        earlier_model, earlier = load(path)
+        if earlier_model == model:
+            kept = [j for j in earlier if j.id not in answers]
+    everything = sorted(kept + judged, key=lambda j: (j.id, j.statement))
+    payload = {"judge": model, "statements": [asdict(j) for j in everything]}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=1) + "\n")
+    return everything
 
 
 def load(path: Path) -> tuple[str, list[Judged]]:
@@ -118,7 +132,14 @@ def load(path: Path) -> tuple[str, list[Judged]]:
     return data["judge"], [Judged(**j) for j in data["statements"]]
 
 
-def report(judged: list[Judged]) -> str:
+def _shares(judged: list[Judged]) -> str:
+    counts = Counter(j.supported for j in judged)
+    total = len(judged) or 1
+    return "   ".join(f"{v} {counts[v] / total:.1%}" for v in ("yes", "partly", "no"))
+
+
+def report(judged: list[Judged], tracks: dict[str, str] | None = None) -> str:
+    """tracks says which track each answer belongs to, for a line per track."""
     counts = Counter(j.supported for j in judged)
     total = len(judged) or 1
     answers: dict[str, list[str]] = {}
@@ -128,5 +149,12 @@ def report(judged: list[Judged]) -> str:
     lines = [f"{len(judged)} statements in {len(answers)} answers"]
     for verdict in ("yes", "partly", "no"):
         lines.append(f"  {verdict:<7} {counts[verdict]:>4}  {counts[verdict] / total:.1%}")
+    by_track: dict[str, list[Judged]] = {}
+    for j in judged:
+        by_track.setdefault((tracks or {}).get(j.id, ""), []).append(j)
+    if len(by_track) > 1:
+        for track in sorted(by_track):
+            group = by_track[track]
+            lines.append(f"  {track:<10} {len(group):>4} statements   {_shares(group)}")
     lines.append(f"answers with every statement backed by its lines: {clean} of {len(answers)}")
     return "\n".join(lines)

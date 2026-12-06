@@ -776,11 +776,15 @@ def eval_answers(
     typer.echo(answer_eval.report(shown, split))
 
 
+def _judged_file(answers: Path, model: str) -> Path:
+    return answers.with_name(f"{model}.judged.json")
+
+
 @eval_app.command("answers-report")
 def eval_answers_report(
     directory: Path = _BENCHMARK, model: str = _MODEL, split: str = _SPLIT
 ) -> None:
-    """Print the numbers of a saved answer run. Costs nothing."""
+    """Print the numbers of a saved answer run, and the judge's if it was judged. Costs nothing."""
     name = model or get_settings().answer_model
     path = _answers_file(directory, name)
     if not path.is_file():
@@ -788,6 +792,20 @@ def eval_answers_report(
     run = answer_eval.AnswerRun.load(path)
     typer.echo(f"{run.benchmark} at {run.commit[:10]}, {run.model}, {run.retriever}\n")
     typer.echo(answer_eval.report(run, split))
+    graded = _judged_file(path, name)
+    if graded.is_file():
+        judge, judged = judge_eval.load(graded)
+        selected = run.select(split=split)
+        tracks = {r.id: r.track for r in selected}
+        # an answer that was asked again since has new statements, and the old
+        # verdicts say nothing about those
+        current = {(r.id, i, c["text"]) for r in selected for i, c in enumerate(r.claims)}
+        judged = [j for j in judged if (j.id, j.statement, j.text) in current]
+        if judged:
+            typer.echo(f"\nstatements against the lines they cite, graded by {judge}")
+            typer.echo(judge_eval.report(judged, tracks))
+            if len(judged) < len(current):
+                typer.echo(f"{len(current) - len(judged)} statements have not been judged")
 
 
 @eval_app.command("judge")
@@ -806,7 +824,8 @@ def eval_judge(
     if not path.is_file():
         raise _fail(f"no saved answers from {name}, run `atlas eval answers` first")
     run = answer_eval.AnswerRun.load(path)
-    records = [r for r in run.select(split=split) if r.claims]
+    selected = run.select(split=split)
+    records = [r for r in selected if r.claims]
     statements = sum(len(r.claims) for r in records)
     grader = _build_generator(judge or name)
     typer.echo(f"{statements} statements for {grader.name} to check")
@@ -819,9 +838,8 @@ def eval_judge(
             judged, usage = judge_eval.judge_records(conn, repo_id, grader, records, workers)
         except (bench.BenchmarkError, GeneratorError) as exc:
             raise _fail(str(exc)) from exc
-    which = f".{split}" if split else ""
-    judge_eval.save(path.with_name(f"{name}.judged{which}.json"), grader.name, judged)
-    typer.echo(judge_eval.report(judged))
+    judge_eval.save(_judged_file(path, name), grader.name, judged, {r.id for r in selected})
+    typer.echo(judge_eval.report(judged, {r.id: r.track for r in records}))
     spent = cost(grader.name, usage)
     if spent is not None:
         typer.echo(f"{usage.calls} calls, ${spent:.2f}")

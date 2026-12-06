@@ -296,11 +296,11 @@ class SharedEmbedder:
 
 
 # rough size of one question, for saying what a run will cost before it starts.
-# measured on the Django benchmark: ten excerpts and the prompt come to about
-# this much, and roughly one answer in four goes back for a repair
+# measured on the Django benchmark with Opus 5.5, over all three kinds of
+# question: about 7,000 tokens in and 620 out a question, second tries included
 TOKENS_IN = 6000
-TOKENS_OUT = 1800
-CALLS = 1.25
+TOKENS_OUT = 550
+CALLS = 1.15
 
 
 def estimated_cost(model: str, questions: int) -> float | None:
@@ -349,12 +349,45 @@ def draft_stats(records: list[Record], attempt: int = 0) -> DraftStats:
 
 
 @dataclass(slots=True)
+class Missed:
+    """Answerable questions whose gold was not among the excerpts.
+
+    The model could not have answered these properly. What matters is whether
+    the reader was told: by no answer at all, or by a note on what is missing.
+    """
+
+    declined: int = 0
+    noted: int = 0  # answered from nearby code and said what it could not find
+    silent: int = 0  # answered as if nothing was missing
+
+    @property
+    def total(self) -> int:
+        return self.declined + self.noted + self.silent
+
+
+def missed(records: list["Record"]) -> Missed:
+    out = Missed()
+    for r in records:
+        if r.gold_shown is None or r.gold_shown:
+            continue
+        if not r.answered:
+            out.declined += 1
+        elif r.detail:
+            out.noted += 1
+        else:
+            out.silent += 1
+    return out
+
+
+@dataclass(slots=True)
 class Summary:
     questions: int
     answered: Estimate
     # answerable questions only
     gold_cited: Estimate | None
     gold_shown: Estimate | None
+    # what happened when the search did not bring back the right code
+    missed: "Missed"
     reasons: Counter
     first_draft: DraftStats
     repaired: int  # answers that went back to the model once
@@ -380,6 +413,7 @@ def summarize(records: list[Record]) -> Summary:
         answered=_share([r.answered for r in records]),
         gold_cited=_share([bool(r.gold_cited) for r in with_gold]) if with_gold else None,
         gold_shown=_share([bool(r.gold_shown) for r in with_gold]) if with_gold else None,
+        missed=missed(records),
         reasons=Counter(r.reason for r in records if not r.answered),
         first_draft=draft_stats(records),
         repaired=len(repaired),
@@ -424,6 +458,12 @@ def report(run: AnswerRun, split: str | None = None) -> str:
             if s.gold_cited is not None:
                 out.append(f"  cites the right code             {_estimate(s.gold_cited)}")
                 out.append(f"  right code was in the excerpts   {_estimate(s.gold_shown)}")
+            if s.missed.total:
+                m = s.missed
+                out.append(f"  when it was not ({m.total} questions)")
+                out.append(f"    no answer given                  {m.declined}")
+                out.append(f"    answered, said what is missing   {m.noted}")
+                out.append(f"    answered without saying so       {m.silent}")
             for reason, count in sorted(s.reasons.items()):
                 out.append(f"  no answer ({reason}): {count}")
         d = s.first_draft

@@ -212,6 +212,31 @@ def test_report_has_a_block_per_track():
     assert "claude-opus-5-5: 4 calls, $0.16 in total" in text
 
 
+def test_report_says_what_happened_when_the_search_missed():
+    run = AnswerRun("tiny", "abc", "claude-opus-5-5", "hybrid")
+    gone = dict(gold_shown=False, gold_cited=False)
+    refused = record(
+        "c", status="abstained", reason=NOT_IN_EXCERPTS, claims=[], attempts=[], **gone
+    )
+    run.records = [
+        record("a"),
+        record("b", detail="the body of `f` is not shown", **gone),
+        refused,
+        record("d", **gone),
+    ]
+
+    found = answer_eval.summarize(run.records).missed
+    text = answer_eval.report(run)
+
+    assert (found.declined, found.noted, found.silent) == (1, 1, 1)
+    assert "when it was not (3 questions)" in text
+    assert "answered, said what is missing   1" in text
+    assert "answered without saying so       1" in text
+    # nothing to say when the search found the code every time
+    run.records = [record("a")]
+    assert "when it was not" not in answer_eval.report(run)
+
+
 def test_a_run_survives_saving_and_loading(tmp_path):
     run = AnswerRun("tiny", "abc", "m", "hybrid", [record("b"), record("a")])
 
@@ -327,6 +352,43 @@ def test_eval_judge_grades_a_saved_run(shop_benchmark, monkeypatch):
         directory / "results" / "answers" / "claude-opus-5-5.judged.json"
     )
     assert judge == "claude-opus-5-5" and len(judged) == 3
+
+    shown = runner.invoke(cli.app, ["eval", "answers-report", str(directory)])
+    assert "graded by claude-opus-5-5" in shown.output
+    assert "3 statements in" in shown.output
+
+
+def verdict(id: str, statement: int, supported: str) -> judge_eval.Judged:
+    return judge_eval.Judged(id, statement, "t", ["a.py:1-2"], supported, "because")
+
+
+def test_judging_again_replaces_only_those_answers(tmp_path):
+    path = tmp_path / "m.judged.json"
+    judge_eval.save(path, "grader", [verdict("a", 0, "yes"), verdict("b", 0, "no")], {"a", "b"})
+
+    # b was answered again and has two statements now. c has none left
+    judge_eval.save(path, "grader", [verdict("b", 0, "yes"), verdict("b", 1, "partly")], {"b", "c"})
+
+    _, judged = judge_eval.load(path)
+    assert [(j.id, j.statement, j.supported) for j in judged] == [
+        ("a", 0, "yes"),
+        ("b", 0, "yes"),
+        ("b", 1, "partly"),
+    ]
+
+    # a different grader starts over
+    judge_eval.save(path, "other", [verdict("b", 0, "no")], {"b"})
+    assert judge_eval.load(path) == ("other", [verdict("b", 0, "no")])
+
+
+def test_judge_report_has_a_line_per_track():
+    judged = [verdict("a", 0, "yes"), verdict("a", 1, "partly"), verdict("i", 0, "yes")]
+
+    text = judge_eval.report(judged, {"a": "curated", "i": "impact"})
+
+    assert "curated       2 statements   yes 50.0%   partly 50.0%   no 0.0%" in text
+    assert "impact        1 statements   yes 100.0%" in text
+    assert "statements   yes" not in judge_eval.report(judged)
 
 
 @pytest.mark.db
