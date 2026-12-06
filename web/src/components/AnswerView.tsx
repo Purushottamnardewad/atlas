@@ -1,5 +1,6 @@
 import type { Answer, Place, Statement, Sym } from "../api";
-import { count, dollars, pieces } from "../format";
+import { answerText, count, dollars, pieces } from "../format";
+import { CopyButton } from "./CopyButton";
 import { Dependents } from "./Dependents";
 import { PlaceLink } from "./PlaceLink";
 
@@ -108,7 +109,10 @@ export function AnswerView({ answer, onOpen, onPick }: Props) {
         </details>
       )}
 
-      <p className="usage muted small">{usage(answer)}</p>
+      <div className="usage muted small">
+        <span>{usage(answer)}</span>
+        {answered && <CopyButton text={answerText(answer)} label="Copy answer" />}
+      </div>
     </div>
   );
 }

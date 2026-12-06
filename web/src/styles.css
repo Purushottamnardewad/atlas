@@ -469,6 +469,24 @@ button.more:hover {
   border-radius: 999px;
 }
 
+/* stop takes the place of ask while a question is out, at the same size */
+button.stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: var(--fill-strong);
+  padding: 0.5rem 1.15rem;
+  font-weight: 600;
+}
+
+button.stop::before {
+  content: "";
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 2px;
+  background: currentColor;
+}
+
 /* the note about cost sits under the controls, so the button never drops to a row of its own */
 .ask-controls .small {
   order: 1;
@@ -552,6 +570,16 @@ button.more:hover {
 
 .progress .current {
   color: var(--text);
+}
+
+/* a stage that was stopped part-way: a plain dot, neither tick nor cross */
+.progress .cut::before {
+  left: 0.3rem;
+  top: 0.62rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: var(--faint);
 }
 
 .progress .current::before {
@@ -775,6 +803,32 @@ details > :last-child:not(summary) {
   padding-top: 0.75rem;
   margin: 1.25rem 0 0;
   font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.5rem;
+}
+
+.usage .copy {
+  flex: none;
+  color: var(--text);
+  font-size: 0.8rem;
+  min-width: 6.6rem;
+}
+
+button.copy.copied {
+  color: var(--good);
+}
+
+/* said to screen readers only */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* ---------- lists, as grouped rows ---------- */
@@ -970,8 +1024,15 @@ details > :last-child:not(summary) {
   font-weight: 500;
 }
 
-/* the close button is a round glyph button, as in a sheet */
+.source header .actions {
+  flex: none;
+  display: flex;
+  gap: 0.4rem;
+}
+
+/* copy and close are round glyph buttons, as in a sheet */
 .source header .quiet {
+  position: relative;
   flex: none;
   width: 1.75rem;
   height: 1.75rem;
@@ -988,6 +1049,15 @@ details > :last-child:not(summary) {
 .source header .quiet svg {
   width: 0.7rem;
   height: 0.7rem;
+}
+
+.source header .copy svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.source header .copy.copied {
+  color: var(--good);
 }
 
 .source footer {

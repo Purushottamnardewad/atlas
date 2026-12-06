@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, source, type Place, type Source } from "../api";
 import { where } from "../format";
+import { CopyButton } from "./CopyButton";
 
 // lines shown around the ones that were asked for, and how many more a click adds
 const AROUND = 8;
@@ -40,6 +41,15 @@ export function SourcePanel({ repo, place, onClose }: Props) {
     return () => stop.abort();
   }, [repo, place, above, below]);
 
+  // the panel sits beside the page, not over it, so Escape closes it from anywhere
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   useEffect(() => {
     if (loaded && scrolled.current !== place) {
       scrolled.current = place;
@@ -51,11 +61,20 @@ export function SourcePanel({ repo, place, onClose }: Props) {
     <aside className="source" aria-label="Source">
       <header>
         <code title={place.path}>{where(place)}</code>
-        <button type="button" className="quiet" onClick={onClose} aria-label="Close source" title="Close">
-          <svg viewBox="0 0 12 12" aria-hidden="true">
-            <path d="M1.5 1.5l9 9m0-9l-9 9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-          </svg>
-        </button>
+        <div className="actions">
+          <CopyButton text={where(place)} label="Copy path and lines" icon />
+          <button
+            type="button"
+            className="quiet glyph close"
+            onClick={onClose}
+            aria-label="Close source"
+            title="Close (Esc)"
+          >
+            <svg viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M1.5 1.5l9 9m0-9l-9 9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
       </header>
       {error && <p className="error">{error}</p>}
       {loaded && (

@@ -3,7 +3,7 @@ import { count } from "../format";
 
 // The stages an answer goes through, as far as it has got.
 export function Progress({ state }: { state: AskState }) {
-  const { routed, retrieved, attempts, running } = state;
+  const { routed, retrieved, attempts, running, stopped } = state;
   const steps: { text: string; bad?: boolean }[] = [];
 
   if (routed) {
@@ -33,19 +33,23 @@ export function Progress({ state }: { state: AskState }) {
     }
   }
 
-  if (!steps.length && !running) return null;
+  if (!steps.length && !running && !stopped) return null;
   return (
     <ol className="progress" aria-label="Progress">
       {steps.map((step, i) => {
-        const current = running && i === steps.length - 1;
+        const last = i === steps.length - 1;
+        const current = running && last;
+        // the stage a stop cut short never finished, so it gets no tick
+        const cut = stopped && last && !step.bad;
         return (
-          <li key={i} className={step.bad ? "bad" : current ? "current" : "done"}>
+          <li key={i} className={step.bad ? "bad" : current ? "current" : cut ? "cut" : "done"}>
             {step.text}
             {current && "…"}
           </li>
         );
       })}
       {running && !steps.length && <li className="current">Starting…</li>}
+      {stopped && <li className="cut">Stopped. A model call already under way is still billed; no more are made.</li>}
     </ol>
   );
 }

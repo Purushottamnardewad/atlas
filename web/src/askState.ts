@@ -21,12 +21,15 @@ export interface AskState {
   attempts: Attempt[];
   answer?: Answer;
   error?: string;
+  // the person pressed stop before the answer came
+  stopped?: boolean;
 }
 
 export type AskAction =
   | AskEvent
   | { type: "start"; question: string }
   | { type: "reset" }
+  | { type: "stopped" }
   // the request itself failed, before or outside the stream
   | { type: "failed"; detail: string };
 
@@ -38,6 +41,8 @@ export function reduce(state: AskState, action: AskAction): AskState {
       return { question: action.question, running: true, attempts: [] };
     case "reset":
       return idle;
+    case "stopped":
+      return state.running ? { ...state, running: false, stopped: true } : state;
     case "routed":
       return { ...state, routed: { mode: action.mode, target: action.target } };
     case "retrieved":

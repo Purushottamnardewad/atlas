@@ -214,3 +214,122 @@ test("an ambiguous symbol offers the ones it could be", async () => {
   expect(screen.getByText(/1 dependent in 1 file/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "b.py:40" })).toBeTruthy();
 });
+
+const lines = (url: URL) =>
+  url.pathname === "/repos/django/source"
+    ? json({
+        path: "django/contrib/sessions/middleware.py",
+        start_line: 59,
+        end_line: 60,
+        line_count: 80,
+        lines: [
+          { number: 59, text: "else:" },
+          { number: 60, text: "    response.set_cookie(" },
+        ],
+      })
+    : undefined;
+
+const answered = (url: URL) =>
+  url.pathname.endsWith("/ask/stream") ? events(["answer", answer]) : undefined;
+
+test("stop hangs up on a question that is still out", async () => {
+  const user = userEvent.setup();
+  let hungUp = false;
+  serve((url, init) => {
+    if (!url.pathname.endsWith("/ask/stream")) return undefined;
+    // says two stages and then nothing, like a model that is still writing
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const say = (name: string, data: unknown) =>
+          controller.enqueue(new TextEncoder().encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`));
+        say("routed", { mode: "search", target: null });
+        say("writing", { attempt: 1, model: "claude-opus-5-5" });
+        init?.signal?.addEventListener("abort", () => {
+          hungUp = true;
+          controller.error(new DOMException("aborted", "AbortError"));
+        });
+      },
+    });
+    return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+  });
+  render(<App />);
+
+  await user.type(await screen.findByLabelText("Question"), "Where is the session cookie set?{Enter}");
+  await screen.findByText(/claude-opus-5-5 is writing/);
+  expect(screen.queryByRole("button", { name: "Ask" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Stop" }));
+
+  expect(hungUp).toBe(true);
+  expect(await screen.findByText(/^Stopped\./)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  // and the question can be asked again
+  expect(screen.getByRole("button", { name: "Ask" })).toBeTruthy();
+});
+
+test("escape closes the source panel and the path can be copied from it", async () => {
+  const user = userEvent.setup();
+  serve(answered, lines);
+  render(<App />);
+
+  await user.type(await screen.findByLabelText("Question"), "Where is the session cookie set?{Enter}");
+  const link = await screen.findByRole("button", { name: "django/contrib/sessions/middleware.py:60-71" });
+  await user.click(link);
+  const panel = await screen.findByLabelText("Source");
+
+  await user.click(within(panel).getByRole("button", { name: "Copy path and lines" }));
+  expect(await navigator.clipboard.readText()).toBe("django/contrib/sessions/middleware.py:60-71");
+  expect(await within(panel).findByRole("button", { name: "Copied" })).toBeTruthy();
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByLabelText("Source")).toBeNull();
+
+  // closing with the button hands the keyboard back to the link that opened it
+  await user.click(link);
+  await user.click(within(await screen.findByLabelText("Source")).getByRole("button", { name: "Close source" }));
+  expect(screen.queryByLabelText("Source")).toBeNull();
+  expect(document.activeElement).toBe(link);
+});
+
+test("an answer copies as text with the lines it cites", async () => {
+  const user = userEvent.setup();
+  serve(answered);
+  render(<App />);
+
+  await user.type(await screen.findByLabelText("Question"), "Where is the session cookie set?{Enter}");
+  await user.click(await screen.findByRole("button", { name: "Copy answer" }));
+
+  expect(await navigator.clipboard.readText()).toBe(
+    [
+      "Where is the session cookie set?",
+      "",
+      "1. `process_response` sets the cookie with `set_cookie`.",
+      "   django/contrib/sessions/middleware.py:60-71",
+      "2. The name comes from `SESSION_COOKIE_NAME`.",
+      "   django/contrib/sessions/middleware.py:18",
+      "",
+      "Not covered: How the cookie is signed.",
+    ].join("\n"),
+  );
+  expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+});
+
+test("arrow keys move along the tabs", async () => {
+  const user = userEvent.setup();
+  serve();
+  render(<App />);
+
+  const ask = await screen.findByRole("tab", { name: "Ask" });
+  ask.focus();
+  await user.keyboard("{ArrowRight}");
+  const search = screen.getByRole("tab", { name: "Search" });
+  expect(search.getAttribute("aria-selected")).toBe("true");
+  expect(document.activeElement).toBe(search);
+
+  await user.keyboard("{ArrowLeft}{ArrowLeft}");
+  const last = screen.getByRole("tab", { name: "Dependents" });
+  expect(last.getAttribute("aria-selected")).toBe("true");
+  expect(document.activeElement).toBe(last);
+
+  await user.keyboard("{Home}");
+  expect(ask.getAttribute("aria-selected")).toBe("true");
+});

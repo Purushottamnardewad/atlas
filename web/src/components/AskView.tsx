@@ -44,6 +44,12 @@ export function AskView({ repo, onOpen }: Props) {
     }
   }
 
+  // closing the connection is what tells the server to make no further model call
+  function stop() {
+    running.current?.abort();
+    dispatch({ type: "stopped" });
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     void send(question, mode);
@@ -80,9 +86,16 @@ export function AskView({ repo, onOpen }: Props) {
             </select>
           </label>
           <span className="muted small">Each question calls the Claude API and costs a few cents.</span>
-          <button type="submit" disabled={state.running || !question.trim()}>
-            {state.running ? "Working…" : "Ask"}
-          </button>
+          {/* keyed apart: were one button reused for both, the click that stops would go on to submit */}
+          {state.running ? (
+            <button key="stop" type="button" className="stop" onClick={stop}>
+              Stop
+            </button>
+          ) : (
+            <button key="ask" type="submit" disabled={!question.trim()}>
+              Ask
+            </button>
+          )}
         </div>
       </form>
 

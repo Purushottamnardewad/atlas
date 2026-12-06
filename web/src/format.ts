@@ -1,4 +1,4 @@
-import type { Place } from "./api";
+import type { Answer, Place } from "./api";
 
 export const lines = (start: number, end: number) => (start === end ? `${start}` : `${start}-${end}`);
 
@@ -10,6 +10,19 @@ export const count = (n: number, one: string, many = `${one}s`) =>
 export function dollars(amount: number): string {
   // answers cost cents, so two decimals would round most of them to nothing
   return `$${amount.toFixed(amount < 1 ? 3 : 2)}`;
+}
+
+// an answer as plain text, each statement with the lines it cites under it
+export function answerText(answer: Answer): string {
+  const statements = answer.statements.map((statement, i) => {
+    const cited = statement.citations
+      .map((c) => where({ path: c.path, start: c.start_line, end: c.end_line }))
+      .join(", ");
+    return `${i + 1}. ${statement.text}${cited ? `\n   ${cited}` : ""}`;
+  });
+  const parts = [answer.question, "", ...statements];
+  if (answer.detail) parts.push("", `Not covered: ${answer.detail}`);
+  return parts.join("\n");
 }
 
 export type Piece = { text: string; code: boolean };

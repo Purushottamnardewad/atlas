@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { ApiError, listRepos, type Place, type Repo } from "./api";
 import { AskView } from "./components/AskView";
@@ -36,9 +36,20 @@ export function App() {
 
   const repo = repos?.find((r) => r.name === chosen) ?? repos?.[0] ?? null;
 
+  // what was clicked to open the source panel, so the keyboard can go back to it
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (place) return;
+    const from = opener.current;
+    opener.current = null;
+    // only when closing left the focus nowhere, as the close button does
+    if (from?.isConnected && document.activeElement === document.body) from.focus({ preventScroll: true });
+  }, [place]);
+
   // The source panel slides in and out, and the column moves aside for it,
   // where the browser can animate between two layouts. Elsewhere it just changes.
   function show(next: Place | null) {
+    if (next && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
     const moves = (place === null) !== (next === null);
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (!moves || still || !document.startViewTransition) {
@@ -53,6 +64,19 @@ export function App() {
     setChosen(name);
     // the lines on show belong to the repo we are leaving
     show(null);
+  }
+
+  // arrow keys move along the tabs, as in any segmented control
+  function step(event: KeyboardEvent<HTMLElement>) {
+    const at = TABS.findIndex((t) => t.id === tab);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const next = (to + TABS.length) % TABS.length;
+    const chosen = TABS[next];
+    if (!chosen) return;
+    setTab(chosen.id);
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
   }
 
   return (
@@ -98,6 +122,7 @@ export function App() {
             <nav
               className="tabs"
               role="tablist"
+              onKeyDown={step}
               style={{ "--count": TABS.length, "--at": TABS.findIndex((t) => t.id === tab) } as CSSProperties}
             >
               <span className="thumb" aria-hidden="true" />
@@ -107,6 +132,7 @@ export function App() {
                   type="button"
                   role="tab"
                   aria-selected={tab === t.id}
+                  tabIndex={tab === t.id ? 0 : -1}
                   className={tab === t.id ? "tab on" : "tab"}
                   onClick={() => setTab(t.id)}
                 >

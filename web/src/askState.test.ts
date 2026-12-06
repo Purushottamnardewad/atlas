@@ -63,3 +63,20 @@ test("an error stops the run and keeps what was already known", () => {
   expect(state.error).toBe("could not reach the server");
   expect(state.routed?.mode).toBe("impact");
 });
+
+test("stopping ends the run without calling it an error", () => {
+  const state = run(
+    { type: "start", question: "one" },
+    { type: "writing", attempt: 1, model: "m" },
+    { type: "stopped" },
+  );
+  expect(state.running).toBe(false);
+  expect(state.stopped).toBe(true);
+  expect(state.error).toBeUndefined();
+  expect(state.attempts).toHaveLength(1);
+});
+
+test("stop does nothing once the answer is in", () => {
+  const state = run({ type: "start", question: "one" }, { type: "error", detail: "down" }, { type: "stopped" });
+  expect(state.stopped).toBeUndefined();
+});
