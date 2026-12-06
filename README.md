@@ -25,6 +25,7 @@ against. Brackets are 95% intervals. The full tables are in
 | Right function in the top 10, questions that avoid its name (64) | 0.80 [0.69, 0.89] | 0.30 for BM25, 0.34 for grep |
 | Right function in the top 10, subjects of real fix commits (90) | 0.72 [0.63, 0.81] | 0.27 for BM25, 0.37 for grep |
 | Answers that cite the right code (64) | 0.80 [0.69, 0.89] | |
+| ... when code the first draft says is missing is fetched (Sonnet 5.5) | 0.91 [0.83, 0.97] | 0.80 without |
 | Citations in first drafts that pass the check (448) | 100% | |
 | Questions about features Django lacks, declined (17) | 17 of 17 | |
 | Search missed the right code and the answer hid that (13) | 0 of 13 | |
@@ -43,7 +44,9 @@ Three things in those numbers that I did not expect:
 
 - **The answer step never does better than the search under it.** "Cites the right code"
   and "the right code was retrieved" are the same number on both halves of the benchmark.
-  Better prompting would not move it. Better retrieval would.
+  Better prompting would not move it. Better retrieval would, and the cheapest kind is to
+  listen to the answer: when it says which method it was not shown, fetching that method
+  and asking again recovered 8 of the 13 questions the search had missed.
 - **Models almost never cite a line they were not shown.** None of 1,233 first-draft
   citations on the test half did, across three models down to the cheapest, and 1 of 919
   did for Opus over both halves. The check that earns its keep is the other one: about one answer in six names something its cited lines do not contain and is
@@ -287,8 +290,9 @@ rather than GraphQL queries.
 
 Between the question and that output: route (search or graph), retrieve ten excerpts
 with real line numbers, turn the question away if nothing is close, have Claude write
-structured statements with citations, check every citation and name without a model,
-send it back once if anything failed, and drop what still fails. The steps in full are
+structured statements with citations, fetch the code it says it was not shown and ask
+once more, check every citation and name without a model, send it back once if anything
+failed, and drop what still fails. The steps in full are
 in [docs/design.md](docs/design.md#how-an-answer-is-produced).
 
 What the check proves is narrow: a citation points at real lines the model saw, and the
@@ -388,8 +392,12 @@ The ones that matter most. The rest are in
 - **Django is in the model's training data.** The checks tie every statement to lines the
   model was shown, but the model still knows where things are. A private codebase would
   be the real test and has not been run.
-- **One retrieval pass.** When search brings back a caller and not the function itself,
-  the answer says so and stops. It does not go and fetch the function.
+- **One follow-up fetch, by name.** When search brings back a caller and not the function
+  itself, the answer says so and the function is fetched. That works when the answer
+  names it. When it points at a class whose methods were left out, or names nothing, the
+  answer still stops there. Measured with Sonnet 5.5 and Haiku 5.5, not with Opus 5.5.
+- **The similarity gate can turn away a question it should not**: 2 of 126 on the current
+  index. See [docs/failures.md](docs/failures.md#the-gate-asks-an-approximate-index-for-the-nearest-chunk).
 - **TypeScript method calls on inferred types are missed**, so `impact` on a method that
   mostly arrives as a callback argument lists too few dependents. Plain JavaScript is not
   indexed at all.
@@ -436,7 +444,7 @@ src/atlas/
     claude.py         the one place that calls the Claude API
     verify.py         checking citations and names against the repository
     route.py          search question or dependency question
-    pipeline.py       route, retrieve, gate, write, check, repair, settle
+    pipeline.py       route, retrieve, gate, write, fetch, check, repair, settle
   api/
     app.py            FastAPI routes, the event stream
     schemas.py        what the API returns

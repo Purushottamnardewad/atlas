@@ -31,6 +31,19 @@ test("a draft that fails the check is followed by a second attempt", () => {
   expect(done.attempts[1]?.checked?.passed).toBe(true);
 });
 
+test("a draft that asks for more code is replaced by the next attempt", () => {
+  const state = run(
+    { type: "start", question: "where?" },
+    { type: "writing", attempt: 1, model: "m" },
+    { type: "fetched", symbols: ["shop.pricing.tax"] },
+    { type: "writing", attempt: 2, model: "m" },
+    checked(2, true),
+  );
+  expect(state.attempts.map((a) => a.fetched)).toEqual([["shop.pricing.tax"], undefined]);
+  // the first draft was never checked. the verdict belongs to the second
+  expect(state.attempts.map((a) => a.checked?.passed)).toEqual([undefined, true]);
+});
+
 test("a new question forgets the last one", () => {
   const state = run(
     { type: "start", question: "one" },

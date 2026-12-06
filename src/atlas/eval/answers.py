@@ -27,6 +27,7 @@ from pathlib import Path
 import psycopg
 
 from atlas.answer.claude import cost
+from atlas.answer.excerpts import Excerpt
 from atlas.answer.model import NO_MATCH, NOT_IN_EXCERPTS, OK, Answer, Usage
 from atlas.answer.pipeline import Answerer
 from atlas.eval.benchmark import Benchmark, GoldSymbol
@@ -145,6 +146,11 @@ class Record:
     input_tokens: int
     output_tokens: int
     seconds: float
+    # code fetched after the first draft said it was missing. these are in
+    # `excerpts` too, at the end
+    fetched: list[str] = field(default_factory=list)
+    # the search did not bring the gold and the fetch did. None without gold
+    gold_fetched: bool | None = None
 
     @property
     def answered(self) -> bool:
@@ -161,9 +167,14 @@ def record_of(
             path == gold_path and not wanted.isdisjoint(numbers) for gold_path, wanted in gold
         )
 
-    shown = cited = None
+    def among(excerpts: list[Excerpt]) -> bool:
+        return any(touches(e.path, [n for n, _ in e.lines]) for e in excerpts)
+
+    shown = cited = fetched = None
     if gold:
-        shown = any(touches(e.path, [n for n, _ in e.lines]) for e in answer.excerpts)
+        shown = among(answer.excerpts)
+        searched = answer.excerpts[: len(answer.excerpts) - len(answer.fetched)]
+        fetched = shown and not among(searched)
         cited = any(
             touches(c.path, range(c.start_line, c.end_line + 1))
             for claim in answer.claims
@@ -187,6 +198,8 @@ def record_of(
         input_tokens=answer.usage.input_tokens,
         output_tokens=answer.usage.output_tokens,
         seconds=round(seconds, 2),
+        fetched=[f"{e.location} {e.qualified_name}" for e in answer.fetched],
+        gold_fetched=fetched,
     )
 
 
@@ -358,6 +371,8 @@ class Summary:
     missed: "Missed"
     reasons: Counter
     first_draft: DraftStats
+    fetched: int  # questions where code a draft said was missing was fetched
+    fetched_gold: int  # of those, how many got the right code that way
     repaired: int  # answers that went back to the model once
     repaired_clean: int  # of those, how many ended with nothing flagged or dropped
     kept: int
@@ -384,6 +399,8 @@ def summarize(records: list[Record]) -> Summary:
         missed=missed(records),
         reasons=Counter(r.reason for r in records if not r.answered),
         first_draft=draft_stats(records),
+        fetched=sum(1 for r in records if r.fetched),
+        fetched_gold=sum(1 for r in records if r.gold_fetched),
         repaired=len(repaired),
         repaired_clean=sum(
             1
@@ -426,6 +443,10 @@ def report(run: AnswerRun, split: str | None = None) -> str:
             if s.gold_cited is not None:
                 out.append(f"  cites the right code             {_estimate(s.gold_cited)}")
                 out.append(f"  right code was in the excerpts   {_estimate(s.gold_shown)}")
+                if s.fetched:
+                    by_search = sum(1 for r in records if r.gold_shown and not r.gold_fetched)
+                    out.append(f"    found by the search              {by_search}")
+                    out.append(f"    fetched after the first draft    {s.fetched_gold}")
             if s.missed.total:
                 m = s.missed
                 out.append(f"  when it was not ({m.total} questions)")
@@ -434,6 +455,8 @@ def report(run: AnswerRun, split: str | None = None) -> str:
                 out.append(f"    answered without saying so       {m.silent}")
             for reason, count in sorted(s.reasons.items()):
                 out.append(f"  no answer ({reason}): {count}")
+        if s.fetched:
+            out.append(f"  went back for missing code: {s.fetched} questions")
         d = s.first_draft
         if d.citations:
             out.append(

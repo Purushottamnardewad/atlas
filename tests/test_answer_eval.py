@@ -120,6 +120,33 @@ def test_answers_are_scored_against_gold(shop_benchmark):
     assert by_id["tax"].attempts[0][0]["citations"][0]["status"] == "ok"
 
 
+@pytest.mark.db
+def test_gold_that_came_from_a_fetch_is_counted_apart(shop_benchmark):
+    conn, repo_id, directory = shop_benchmark
+    items, lines = load_items(conn, repo_id, directory, tracks=("curated",))
+    ids = dict(conn.execute("select qualified_name, id from symbols"))
+    partial = draft(GOOD.claims[1], missing="The body of `tax` is not in the excerpts.")
+
+    class Twice:
+        name = "m"
+
+        def generate(self, system: str, message: str) -> Generation:
+            reply = GOOD if "def tax" in message else partial
+            return Generation(reply, "end_turn", Usage(1, 1000, 100))
+
+    def ask(**options) -> Record:
+        found = Fixed([ids["shop.pricing.total"]])
+        made = Answerer(conn, repo_id, found, Twice(), **options)
+        return answer_eval.run_answers(lambda: made, items[:1], lines, workers=1)[0]
+
+    with_fetch, without = ask(), ask(fetch_missing=False)
+
+    assert with_fetch.gold_shown and with_fetch.gold_fetched and with_fetch.gold_cited
+    assert with_fetch.fetched == ["shop/pricing.py:13-15 shop.pricing.tax"]
+    assert with_fetch.excerpts[-1] == with_fetch.fetched[0] and with_fetch.calls == 2
+    assert not without.gold_shown and without.gold_fetched is False and without.fetched == []
+
+
 def record(id: str, track: str = "curated", **changes) -> Record:
     ok = {"path": "a.py", "start_line": 1, "end_line": 2, "status": "ok", "symbols": ["a.f"]}
     base = dict(
@@ -237,6 +264,25 @@ def test_report_says_what_happened_when_the_search_missed():
     assert "when it was not" not in answer_eval.report(run)
 
 
+def test_report_says_how_often_missing_code_was_fetched():
+    run = AnswerRun("tiny", "abc", "claude-opus-5-5", "hybrid")
+    run.records = [
+        record("a"),
+        record("b", fetched=["a.py:5-9 a.g"], gold_fetched=True, calls=2),
+        record("c", fetched=["a.py:5-9 a.g"], gold_shown=False, gold_cited=False, calls=2),
+    ]
+
+    text = answer_eval.report(run)
+
+    assert answer_eval.summarize(run.records).fetched == 2
+    assert "found by the search              1" in text
+    assert "fetched after the first draft    1" in text
+    assert "went back for missing code: 2 questions" in text
+    run.records = [record("a")]
+    assert "went back" not in answer_eval.report(run)
+    assert "found by the search" not in answer_eval.report(run)
+
+
 def test_a_run_survives_saving_and_loading(tmp_path):
     run = AnswerRun("tiny", "abc", "m", "hybrid", [record("b"), record("a")])
 
@@ -245,6 +291,19 @@ def test_a_run_survives_saving_and_loading(tmp_path):
 
     assert [r.id for r in loaded.records] == ["a", "b"]
     assert loaded.records[0] == record("a")
+
+
+def test_a_run_saved_before_there_was_a_fetch_still_loads(tmp_path):
+    path = tmp_path / "old.json"
+    AnswerRun("tiny", "abc", "m", "hybrid", [record("a")]).save(path)
+    data = json.loads(path.read_text())
+    for saved in data["records"]:
+        del saved["fetched"], saved["gold_fetched"]
+    path.write_text(json.dumps(data))
+
+    (loaded,) = AnswerRun.load(path).records
+
+    assert loaded.fetched == [] and loaded.gold_fetched is None
 
 
 @pytest.mark.db

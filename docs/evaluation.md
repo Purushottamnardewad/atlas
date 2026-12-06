@@ -241,7 +241,9 @@ half, which it had not been run on before:
 | ... partly backed / not backed | 19.1% / 0% |
 | cost and time for one answered question | $0.046, 7.4 s |
 
-**The ceiling is the search.** "Cites the right code" equals "right code was among the
+**The ceiling is the search.** In these runs, which have one retrieval pass (what
+changes with a second is [further down](#answers), under "Going back for what is
+missing"), "cites the right code" equals "right code was among the
 excerpts" on both halves: whenever the search brought the gold function back, the answer
 cited it. The other 13 questions are the interesting ones, because the model is holding
 ten excerpts of related code and a question it probably knows the answer to from
@@ -293,6 +295,69 @@ One statement in each of the two smaller runs was shown with a warning for namin
 `__iexact`. That was the checker's mistake: the code says `"%s__iexact" % field` and the
 checker read `s__iexact` as the name. It is fixed and has a test.
 
+**Going back for what is missing.** The 13 questions above end the same way most of the
+time: the answer names the method it was not shown. So a step was added after the first
+draft. If its note on what is missing names code the index has, that code is fetched by
+name and the question is asked again over the larger set
+([design.md](design.md#how-an-answer-is-produced), step 5). The first prompt is unchanged,
+so the tables above are what the first call still produces.
+
+It was built and adjusted on the dev half with Haiku 5.5, the cheapest model and the one
+most likely to answer something it should not, with the step off and on:
+
+| dev half, Haiku 5.5 (62 curated, 23 absent) | fetch off | fetch on |
+|---|---|---|
+| answer cites the right code | 0.76 [0.65, 0.85] | 0.85 [0.76, 0.94] |
+| right code among the excerpts: by search + by fetch | 48 + 0 | 48 + 6 |
+| still missed: no answer / said so / silent | 5 / 8 / 1 | 3 / 5 / 0 |
+| questions a fetch happened for | | 22 curated, 6 absent |
+| absent features declined | 23 of 23 | 23 of 23 |
+| calls to the model, cost | 89, $0.10 | 119, $0.14 |
+
+Then the test half once, with Sonnet 5.5. "Before" is the Sonnet run in the table above,
+which is the same pipeline without the step:
+
+| test half, Sonnet 5.5 (64 curated, 17 absent) | before | with the fetch |
+|---|---|---|
+| answer cites the right code | 0.80 [0.69, 0.89] | 0.91 [0.83, 0.97] |
+| ... as a count | 51 of 64 | 58 of 64 |
+| right code among the excerpts: by search + by fetch | 51 + 0 | 50 + 8 |
+| still missed: no answer / said so / silent | 3 / 9 / 1 | 3 / 3 / 0 |
+| questions a fetch happened for | | 27 curated, 2 absent |
+| absent features declined | 17 of 17 | 16 of 17 |
+| calls to the model, cost | 94, $1.90 | 119, $2.53 |
+| one curated question | $0.027, 7.1 s | $0.036, 8.9 s |
+
+Eight questions gained the right code, all eight through the fetch, and all eight answers
+cite it. Two things in the table are not the fetch's doing, and I checked each because
+they are the kind of thing it could have caused:
+
+- The search column went from 51 to 50. One question
+  ("Where is a signed value rejected because it was signed too long ago?") was turned away
+  by the similarity gate before any model call. That is a fault in the gate that the
+  index built for this run exposed, described in
+  [failures.md](failures.md#the-gate-asks-an-approximate-index-for-the-nearest-chunk).
+  Without it the count would most likely be 59.
+- The absent feature that was answered is CORS, the same question and the same answer
+  Haiku gave in the table further up: the generic `OPTIONS` handler, described as not
+  being CORS handling. No fetch happened for it. It was one call, with the prompt the
+  earlier run declined on. Of the 8 absent-feature questions a fetch did happen for,
+  over both halves and both models, all 8 were still declined.
+
+What it costs is a third more calls. The step fires whenever the note names something
+that can be looked up, and in about half of those the search had already found the right
+code and the note was about something to the side of the question (13 of 22 on dev, 18
+of 27 on test). Those are a second call that changes little.
+
+What is not measured: Opus 5.5 with the step, which would have taken the spending past
+its limit; the dependency questions, which do not use it; and how well the new statements
+are backed by their lines, since the judge was not run again.
+
+```bash
+uv run atlas eval answers benchmarks/django-5.1 --split test --model claude-sonnet-5-5
+uv run atlas eval answers-report benchmarks/django-5.1 --split test --model claude-sonnet-5-5 --no-fetch   # the run before, free
+```
+
 **Do the lines say what the statement says?** The checker cannot tell, so a second model
 (Sonnet 5.5) reads each statement next to only the lines it cites and answers yes, partly
 or no. This is where reading the failures paid off. On the first dev run 65% of
@@ -330,7 +395,8 @@ uv run atlas eval answers-report benchmarks/django-5.1 --split test     # free
 
 `eval answers` says what the run will cost and asks before starting, saves after every
 answer and picks up where it stopped. Everything in this section (both halves, the dev
-re-run, three models and the judging) came to about $18. Every answer, every draft and every verdict with its reason is in
+re-run, three models and the judging) came to about $18, and the three runs for the fetch
+step to $2.77 more. Every answer, every draft and every verdict with its reason is in
 [benchmarks/django-5.1/results/answers](../benchmarks/django-5.1/results/answers).
 
 ## Graph expansion: tried, not kept
@@ -395,6 +461,11 @@ Limits of the answer numbers in particular:
   back at all, but the model still knows where things are. It shows in the "not covered"
   notes, which often name the function the search missed. Those notes are not checked
   against anything. A private codebase would be the real test.
+- **The fetch step leans on that.** It works when the note names the missing code. On
+  Django a model can name a function it has never been shown, because it remembers the
+  project. On code it has not seen it can only name what the excerpts mention, such as a
+  function one of them calls, so the gain there is probably smaller. It was measured with
+  Sonnet 5.5 on the test half and Haiku 5.5 on the dev half, not with Opus 5.5.
 - **"Cites the right code" is about location.** It says the answer points at the gold
   function, not that the explanation of it is correct. The judge covers part of that
   gap and is itself a model.

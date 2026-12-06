@@ -23,7 +23,7 @@ from atlas.answer.model import (
     Draft,
     Usage,
 )
-from atlas.answer.pipeline import Answerer
+from atlas.answer.pipeline import Answerer, named_but_not_shown
 from atlas.answer.route import asks_about_dependents, named_symbols, route
 from atlas.answer.verify import (
     KnownFile,
@@ -471,6 +471,113 @@ def test_the_model_can_say_the_code_is_not_there(shop):
     assert not answer.answered and answer.reason == NOT_IN_EXCERPTS
     assert answer.detail == "Nothing here handles GraphQL."
     assert answer.usage.calls == 1
+
+
+# what search brings back in the tests below: `total`, which calls `tax`, and
+# not `tax` itself
+ONLY_TOTAL = ("shop.pricing.total",)
+PARTIAL = draft(GOOD.claims[1], missing="The body of `tax` is not in the excerpts.")
+
+
+@pytest.mark.db
+def test_code_the_draft_says_is_missing_is_fetched_and_asked_about_again(shop):
+    model = Scripted(PARTIAL, GOOD)
+
+    answer = answerer(shop, model, names=ONLY_TOTAL).ask("Where is tax worked out?")
+
+    assert answer.answered and answer.usage.calls == 2
+    assert [e.qualified_name for e in answer.fetched] == ["shop.pricing.tax"]
+    assert [e.qualified_name for e in answer.excerpts] == ["shop.pricing.total", "shop.pricing.tax"]
+    assert "13: def tax(amount: Money):" not in model.messages[0]
+    assert "13: def tax(amount: Money):" in model.messages[1]
+    # the second message is the question over more code, not a correction
+    assert "You answered this once already" not in model.messages[1]
+    assert model.messages[1].endswith("Question: Where is tax worked out?")
+    assert [c.verified for c in answer.claims] == [True, True]
+    # the draft that was replaced does not count as a failed attempt
+    assert not answer.repaired and answer.detail == ""
+
+
+@pytest.mark.db
+def test_a_fetch_can_turn_no_answer_into_an_answer(shop):
+    nothing = draft(answerable=False, missing="None of this is `tax` from `shop.pricing`.")
+    model = Scripted(nothing, GOOD)
+
+    answer = answerer(shop, model, names=ONLY_TOTAL).ask("Where is tax worked out?")
+
+    assert answer.answered and [c.verified for c in answer.claims] == [True, True]
+
+
+@pytest.mark.db
+def test_still_no_answer_after_a_fetch_keeps_the_later_note(shop):
+    first = draft(answerable=False, missing="Maybe `tax` handles GraphQL.")
+    second = draft(answerable=False, missing="Nothing here handles GraphQL.")
+    model = Scripted(first, second)
+
+    answer = answerer(shop, model, names=ONLY_TOTAL).ask("Where is the GraphQL schema built?")
+
+    assert not answer.answered and answer.reason == NOT_IN_EXCERPTS
+    assert answer.detail == "Nothing here handles GraphQL."
+    assert answer.usage.calls == 2
+
+
+@pytest.mark.db
+def test_a_second_draft_that_is_no_use_leaves_the_first_one_standing(shop):
+    # the first draft guesses at the lines of `tax` before it has seen them
+    guess = claim("`tax` multiplies by `TAX_RATE`.", (PRICING, 13, 15))
+    first = draft(GOOD.claims[1], guess, missing=PARTIAL.missing)
+    model = Scripted(first, None, first)
+
+    answer = answerer(shop, model, names=ONLY_TOTAL).ask("Where is tax worked out?")
+
+    assert answer.answered and answer.usage.calls == 3
+    assert [c.text for c in answer.claims] == [GOOD.claims[1].text]
+    # fetched afterwards or not, lines a draft was not shown are not evidence for it
+    assert [c.text for c in answer.dropped] == [guess.text]
+    assert answer.attempts[0][1].citations[0].status == NOT_SHOWN
+    assert answer.detail == PARTIAL.missing
+    # the repair is asked over what the first draft saw
+    assert model.messages[2].startswith(model.messages[0])
+
+
+@pytest.mark.db
+def test_nothing_is_fetched_without_a_name_the_index_knows(shop):
+    shown = draft(GOOD.claims[0], missing="`tax` is here, but no `graphql_schema` or CORS code.")
+    off = Scripted(PARTIAL)
+
+    answer = answerer(shop, Scripted(shown)).ask("Where is tax worked out?")
+    switched_off = answerer(shop, off, names=ONLY_TOTAL, fetch_missing=False).ask("Where is tax?")
+
+    assert answer.answered and answer.usage.calls == 1 and not answer.fetched
+    assert switched_off.usage.calls == 1 and not switched_off.fetched
+    assert switched_off.detail == PARTIAL.missing
+
+
+@pytest.mark.db
+def test_a_dependency_question_never_fetches(shop):
+    model = Scripted(draft(GOOD.claims[1], missing="The body of `Money` is not shown."))
+
+    answer = answerer(shop, model).ask("What depends on `shop.pricing.tax`?")
+
+    assert answer.mode == "impact" and answer.usage.calls == 1 and not answer.fetched
+
+
+@pytest.mark.db
+def test_a_vague_name_means_the_one_in_a_file_already_being_read(db, tmp_path):
+    files = {f"jobs/{n}.py": "\nclass Job:\n    def run(self):\n        return 1\n" for n in "abcd"}
+    root = write_repo(tmp_path / "jobs", {"jobs/__init__.py": "", **files})
+    commit_all(root, "first")
+    report = index_repo(db, root)
+    repo_id = db.execute("select id from repos where name = %s", (report.repo,)).fetchone()[0]
+    ids = dict(db.execute("select qualified_name, id from symbols where repo_id = %s", (repo_id,)))
+    reading = load_excerpts(db, [ids["jobs.b.Job"]])
+    note = "The body of `run` is not shown, e.g. in `Job.run`. Neither is `nothing_like_this`."
+
+    assert named_but_not_shown(db, repo_id, note, reading) == [ids["jobs.b.Job.run"]]
+    # four files have one, and nothing says which is meant
+    assert named_but_not_shown(db, repo_id, note, []) == []
+    exact = "`jobs.c.Job.run` and `jobs.d.Job.run` are not shown."
+    assert named_but_not_shown(db, repo_id, exact, reading, limit=1) == [ids["jobs.c.Job.run"]]
 
 
 @pytest.mark.db

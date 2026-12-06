@@ -11,6 +11,8 @@ The short version:
 |---|---|---|
 | Search | right function outside the top 10 for 13 of 64 curated and 25 of 90 commit questions | the right file is found, a neighbour of the right function is ranked above it |
 | Writing the answer | 0 of 13 answers pretended nothing was missing when search had missed | the model says which part it was not shown |
+| Fetching what is missing | 8 of 13 search misses recovered, 5 not (Sonnet 5.5) | the note names a class, and a class's excerpt leaves its methods out |
+| Similarity gate | 2 of 126 answerable questions turned away | it asks an approximate index for the one nearest chunk |
 | Citation check | 1 bad citation in 919 | models do not cite lines they were not shown |
 | Name check | about 1 answer in 6 sent back, a few of them for no good reason | a name left out on purpose looks the same as a name made up |
 | Graph, Python | 5 to 8% of dependents missed, 9 to 16% of reported ones unconfirmed | method calls where the receiver's type is unknown |
@@ -152,7 +154,65 @@ That 0 holds for Opus 5.5. Sonnet 5.5 and Haiku 5.5 each had one on the test hal
 The cost is in the middle row. Ten people got a correct description of the code around
 the answer plus a pointer to where the answer is, when the system had the file indexed
 and could have gone and read it. A second retrieval step, fetching the lines the model
-says it is missing, is the obvious fix and is not built.
+says it is missing, was the obvious fix. It is built now, and the next section is about
+where it stops.
+
+### What the fetch does not reach
+
+With the step on, Sonnet 5.5 on the test half cites the right code for 58 of 64
+questions, up from 51 ([evaluation.md](evaluation.md#answers)). Of the 13 questions its
+search missed, 8 were recovered. The other 5, and a sixth that was lost for another
+reason:
+
+- **Three name a class that is already an excerpt.** *"The code that combines two `Q`
+  objects with `&` or `|` is not shown, because the body of `Q` (lines 50-189) was left
+  out."* The model is right, and exact. A class's excerpt is its own lines, with its
+  methods cut out and a note saying which lines are gone. `Q` is already there, so
+  nothing is fetched, and the method the question is about (`Q._combine`) is inside the
+  lines the note mentions. The same happened with the in-memory cache module (lines
+  14-117) and `MemoryFileUploadHandler` (lines 197-236).
+- **One fetched the class and got the same cut.** For the development server's reloader
+  the note named `StatReloader`. It was fetched, as a class, without `tick` and
+  `snapshot_files`, which are the answer.
+- **One named nothing.** *"The excerpts do not show the full autodetector (lines 755-853
+  omitted)"*: lines, and no name to look up.
+- **One never reached the model.** It was turned away by the gate, below.
+
+So four of the six are one gap: when the model points at a class, or at a range of lines
+that were left out, the step looks up the name and not the lines. Fetching the methods
+inside a named class, or the symbols in a line range the note quotes, is the next thing to
+try. These six are from the test half, so that change has to be designed and judged on
+the dev half, where the same shape shows up less often with Haiku: about half of its 8
+remaining misses describe the missing code in words and name nothing.
+
+The step is also wasteful. It asks again whenever the note names something it can look
+up, and in 18 of 27 test questions the search had already found the right code and the
+note was about something off to the side. A third more calls is the price of not trying
+to guess which notes matter.
+
+### The gate asks an approximate index for the nearest chunk
+
+Before any model call, a question is turned away if the closest chunk in the index is
+further from it than 0.65. "Closest" comes from the same approximate index that search
+uses, asked for one neighbour, and an approximate index does not always return the
+nearest. On the index built for the fetch runs it returned a worse chunk for 8 of the
+126 curated questions, and for two of them the worse chunk is under the threshold:
+
+| Question | nearest by the index | nearest by an exact scan |
+|---|---|---|
+| Where is a signed value rejected because it was signed too long ago? (test) | 0.63 | 0.72 |
+| Where is a stored password hash upgraded to the current algorithm after the user enters the right password? (dev) | 0.62 | 0.77 |
+
+Both have their answer in the index and got "nothing in the index is close to this
+question". The earlier runs did not show this. The index is rebuilt whenever the
+embeddings are, the build is not the same twice, and the one those runs used happened
+to return the true nearest for both: the 0.72 above is the number saved in the earlier
+Sonnet run. The threshold was "the highest that turned away no answerable dev question",
+which was true of that index and is not true of this one.
+
+It is not fixed in the runs reported here. The gate needs the true nearest chunk, which
+is one exact scan over the repository's embeddings and is what the retriever's `exact`
+option already does.
 
 ### The name check flags things that are fine
 
@@ -250,14 +310,17 @@ numbers every time, so skipped symbols are now counted and printed.
 
 ## What I would do next, in order
 
-1. **Let the answer step fetch what it says is missing.** 8 of 13 missed test questions
-   ended with the model naming the method it needed. The evidence for this one is the
-   strongest, and it would raise the ceiling the search currently sets.
-2. **A larger question set, then revisit fusion.** The test half says fusion costs
+1. **Make the gate use the true nearest chunk.** It turns away two answerable questions
+   for a reason that has nothing to do with them. Small, and free to check.
+2. **Fetch the methods of a class the answer points at.** Four of the six questions the
+   fetch step still misses on the test half are this. The step itself is done: it took
+   Sonnet 5.5 from 51 to 58 of 64.
+3. **A larger question set, then revisit fusion.** The test half says fusion costs
    curated questions more than it gains. The dev half does not say it clearly enough to
    act on.
-3. **Infer callback parameter types in TypeScript.** It is most of the method gap, and
+4. **Infer callback parameter types in TypeScript.** It is most of the method gap, and
    it is a well-defined piece of work: the declared type of the parameter the callback is
    passed as.
-4. **Questions about a TypeScript repository, and about a codebase the model has never
-   seen.** Both are gaps in what was measured, not in what was built.
+5. **Questions about a TypeScript repository, and about a codebase the model has never
+   seen.** Both are gaps in what was measured, not in what was built. The second matters
+   more now: the fetch step works best when the model can name code it was not shown.

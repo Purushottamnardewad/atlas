@@ -457,6 +457,9 @@ def _print_answer(answer: Answer) -> None:
         )
     if answer.detail:
         typer.echo(f"Not covered: {answer.detail}")
+    if answer.fetched:
+        names = ", ".join(".".join(e.qualified_name.split(".")[-2:]) for e in answer.fetched)
+        typer.secho(f"Went back for code the first draft said was missing: {names}", dim=True)
     spent = cost(answer.model, answer.usage)
     price = f", ${spent:.3f}" if spent is not None else ""
     typer.secho(
@@ -712,8 +715,17 @@ def _estimate(value) -> str:
     return f"{value.mean:.2f} [{value.low:.2f}, {value.high:.2f}]"
 
 
-def _answers_file(directory: Path, model: str) -> Path:
-    return directory / "results" / "answers" / f"{model}.json"
+def _answers_file(directory: Path, model: str, fetch: bool = True) -> Path:
+    # a run without the fetch step is kept next to the usual one, for comparing
+    name = model if fetch else f"{model}.no-fetch"
+    return directory / "results" / "answers" / f"{name}.json"
+
+
+_FETCH = typer.Option(
+    True,
+    "--fetch/--no-fetch",
+    help="Whether code a first draft says is missing is fetched. Off is saved as a separate run.",
+)
 
 
 @eval_app.command("answers")
@@ -733,6 +745,7 @@ def eval_answers(
     workers: int = typer.Option(4, "--workers", "-w", help="Questions asked at the same time."),
     fresh: bool = typer.Option(False, "--fresh", help="Ask again what a saved run already has."),
     yes: bool = typer.Option(False, "--yes", "-y", help="Don't ask before spending money."),
+    fetch: bool = _FETCH,
     repo: str = _REPO,
     embedder: str = _EMBEDDER,
 ) -> None:
@@ -759,7 +772,7 @@ def eval_answers(
         except (ValueError, EmbedderError, StaleIndex) as exc:
             raise _fail(str(exc)) from exc
 
-    path = _answers_file(directory, generator.name)
+    path = _answers_file(directory, generator.name, fetch)
     run = answer_eval.AnswerRun(loaded.name, loaded.commit, generator.name, retriever)
     if path.is_file():
         run = answer_eval.AnswerRun.load(path)
@@ -782,7 +795,7 @@ def eval_answers(
         conn = _connect()
         opened.append(conn)
         context = registry.Context(conn, repo_id, shared.get)
-        return build_answerer(context, generator, retriever, min_similarity)
+        return build_answerer(context, generator, retriever, min_similarity, fetch_missing=fetch)
 
     def on_done(record: answer_eval.Record) -> None:
         run.records.append(record)
@@ -809,11 +822,11 @@ def _judged_file(answers: Path, model: str) -> Path:
 
 @eval_app.command("answers-report")
 def eval_answers_report(
-    directory: Path = _BENCHMARK, model: str = _MODEL, split: str = _SPLIT
+    directory: Path = _BENCHMARK, model: str = _MODEL, split: str = _SPLIT, fetch: bool = _FETCH
 ) -> None:
     """Print the numbers of a saved answer run, and the judge's if it was judged. Costs nothing."""
     name = model or get_settings().answer_model
-    path = _answers_file(directory, name)
+    path = _answers_file(directory, name, fetch)
     if not path.is_file():
         raise _fail(f"no saved answers from {name}, run `atlas eval answers` first")
     run = answer_eval.AnswerRun.load(path)

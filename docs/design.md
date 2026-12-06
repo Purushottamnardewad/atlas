@@ -52,18 +52,24 @@ What happens between a question and the answer:
 4. **Write.** Claude returns JSON: whether the excerpts answer the question, a few
    statements each with file and line citations, and what it could not find. The shape
    is enforced by the API, so there is nothing to parse out of prose.
-5. **Check.** For every citation: the file exists, the lines exist, and every line was
-   in an excerpt the model was shown. Then every identifier the statement puts in
-   backticks has to occur in the lines cited for it (or be the name of the function
-   those lines are in). No model is involved in this step.
-6. **Repair, once.** If anything failed, the model gets the same question again with
+5. **Fetch, once.** Search questions only. If the note on what it could not find names
+   code the index has ("the body of `QuerySet._fetch_all` is not in the excerpts"), that
+   code is looked up by name, added to the excerpts, and the question is asked again
+   over the larger set. At most four symbols. A name that fits several is taken to mean
+   the one in a file already among the excerpts, and is skipped if that still leaves more
+   than three. The new draft replaces the first unless nothing in it survives the check.
+6. **Check.** For every citation: the file exists, the lines exist, and every line was
+   in an excerpt the model was shown when it wrote that draft. Then every identifier the
+   statement puts in backticks has to occur in the lines cited for it (or be the name of
+   the function those lines are in). No model is involved in this step.
+7. **Repair, once.** If anything failed, the model gets the same question again with
    its failures listed. The better of the two drafts is kept.
-7. **Settle.** Citations that still fail are removed, a statement left with none is
+8. **Settle.** Citations that still fail are removed, a statement left with none is
    dropped, and a statement that names something its lines don't contain is shown with
    a warning. If nothing is left, the answer is "no answer".
 
 Claude's own citations feature was the obvious alternative. It guarantees that a quoted
-span exists in a document, which is weaker than what step 5 checks, and the API does not
+span exists in a document, which is weaker than what step 6 checks, and the API does not
 allow it together with structured output. So the citations here are plain line numbers,
 and checking them is this project's job.
 

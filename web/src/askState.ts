@@ -6,8 +6,11 @@ import type { Answer, AskEvent, Checked, Excerpt, Sym } from "./api";
 export interface Attempt {
   attempt: number;
   model: string | null;
-  // missing while the model is still writing
+  // missing while the model is still writing, and for a draft that was
+  // replaced before it was checked
   checked?: Checked;
+  // code this draft said was missing, fetched before the next attempt
+  fetched?: string[];
 }
 
 export interface AskState {
@@ -50,6 +53,13 @@ export function reduce(state: AskState, action: AskAction): AskState {
       return {
         ...state,
         attempts: [...state.attempts, { attempt: action.attempt, model: action.model }],
+      };
+    case "fetched":
+      return {
+        ...state,
+        attempts: state.attempts.map((a, i) =>
+          i === state.attempts.length - 1 ? { ...a, fetched: action.symbols } : a,
+        ),
       };
     case "checked": {
       const { type: _, ...checked } = action;

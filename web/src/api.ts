@@ -105,6 +105,8 @@ export interface Answer {
   dropped: number;
   repaired: boolean;
   excerpts: Excerpt[];
+  // names of the excerpts the search did not find, fetched because the first draft asked
+  fetched: string[];
   similarity: number | null;
   target: Sym | null;
   dependents: Dependent[];
@@ -127,6 +129,7 @@ export type AskEvent =
   | { type: "routed"; mode: string; target: Sym | null }
   | { type: "retrieved"; excerpts: Excerpt[]; similarity: number | null; dependents: number }
   | { type: "writing"; attempt: number; model: string | null }
+  | { type: "fetched"; symbols: string[] }
   | ({ type: "checked" } & Checked)
   | { type: "answer"; answer: Answer }
   | { type: "error"; detail: string };
@@ -239,6 +242,7 @@ export async function ask(
       event === "routed" ||
       event === "retrieved" ||
       event === "writing" ||
+      event === "fetched" ||
       event === "checked" ||
       event === "error"
     )

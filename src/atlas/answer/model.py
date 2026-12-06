@@ -115,7 +115,11 @@ class Answer:
     claims: list[CheckedClaim] = field(default_factory=list)
     dropped: list[CheckedClaim] = field(default_factory=list)
     excerpts: list[Excerpt] = field(default_factory=list)
-    # every draft as the verifier saw it, in order. two when a repair was asked for
+    # the excerpts at the end of that list that the search did not find: code
+    # the first draft said was missing, fetched by name
+    fetched: list[Excerpt] = field(default_factory=list)
+    # every draft as the verifier saw it, in order. two when a repair was asked
+    # for. a first draft that was replaced after a fetch is not among them
     attempts: list[list[CheckedClaim]] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
     model: str | None = None

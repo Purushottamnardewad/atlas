@@ -181,6 +181,9 @@ class AnswerOut(BaseModel):
     repaired: bool
     # the code the model was given to answer from
     excerpts: list[ExcerptOut]
+    # names of the excerpts at the end of that list that the search did not
+    # find: code the first draft said was missing, fetched by name
+    fetched: list[str]
     similarity: float | None
     # dependency questions: what was asked about and what the graph found
     target: SymbolOut | None
@@ -201,6 +204,7 @@ class AnswerOut(BaseModel):
             dropped=len(answer.dropped),
             repaired=answer.repaired,
             excerpts=[ExcerptOut.of(e) for e in answer.excerpts],
+            fetched=[e.qualified_name for e in answer.fetched],
             similarity=answer.similarity,
             target=SymbolOut.of(answer.target) if answer.target else None,
             dependents=[DependentOut.of(d) for d in answer.dependents],

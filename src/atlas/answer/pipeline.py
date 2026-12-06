@@ -4,11 +4,14 @@
     retrieve   search, or walk the graph
     gate       give up early when nothing in the index is close
     generate   the model writes statements with citations
+    fetch      if it names code it was not shown, get that code and ask again
     verify     every citation is checked against the repository
     repair     one more try if something failed, with the failures spelled out
     settle     drop what still fails
 
-The model is asked at most twice. What it says is never shown unchecked.
+The model is asked at most three times: once, once more if there was something
+to fetch, and once more if the check failed. What it says is never shown
+unchecked.
 """
 
 from collections.abc import Callable
@@ -28,9 +31,10 @@ from atlas.answer.model import (
     CheckedClaim,
     Draft,
 )
-from atlas.answer.route import Route, route
+from atlas.answer.route import Route, named_symbols, route
 from atlas.answer.verify import check_claims, clean_path, has_problems, known_files, settle
 from atlas.graph.impact import Dependent, dependents
+from atlas.graph.queries import lookup_symbol
 from atlas.retrieval import registry
 from atlas.retrieval.base import Retriever
 from atlas.retrieval.vector import VectorRetriever
@@ -43,6 +47,7 @@ TOP_K = 10
 ROUTED = "routed"
 RETRIEVED = "retrieved"
 WRITING = "writing"
+FETCHED = "fetched"
 CHECKED = "checked"
 
 Progress = Callable[[str, Answer], None]
@@ -57,6 +62,13 @@ def _quiet(stage: str, answer: Answer) -> None:
 MAX_DEPENDENTS_SHOWN = 25
 # lines kept on each side of the line where a dependent uses the target
 AROUND = 3
+
+# symbols fetched because a draft said their code was missing
+MAX_FETCHED = 4
+# a name that fits more symbols than this is too vague to go and get
+MAX_PER_NAME = 3
+# the fetched code together, on top of what the search brought
+FETCH_CHARS = 12000
 
 # cosine similarity of the closest chunk below which a question is taken to be
 # about something the repo doesn't have. tuned per embedding model on the dev
@@ -79,6 +91,7 @@ class Answerer:
         k: int = TOP_K,
         depth: int = 2,
         min_confidence: str = "medium",
+        fetch_missing: bool = True,
     ) -> None:
         self._conn = conn
         self._repo_id = repo_id
@@ -90,6 +103,8 @@ class Answerer:
         self._k = k
         self._depth = depth
         self._min_confidence = min_confidence
+        # search questions only: go back for code the first draft names as missing
+        self._fetch_missing = fetch_missing
 
     def ask(self, question: str, mode: str = "auto", progress: Progress | None = None) -> Answer:
         """mode is auto, search or impact. auto lets the question decide.
@@ -129,7 +144,7 @@ class Answerer:
             return answer
         tell(RETRIEVED, answer)
         message = prompt.search_message(question, answer.excerpts)
-        return self._grounded(answer, prompt.SEARCH_SYSTEM, message, tell)
+        return self._grounded(answer, prompt.SEARCH_SYSTEM, message, tell, fetch_for=question)
 
     def _impact(self, question: str, chosen: Route, tell: Progress) -> Answer:
         answer = Answer(question, "impact", "abstained", model=self._generator.name)
@@ -159,7 +174,15 @@ class Answerer:
         )
         return self._grounded(answer, prompt.IMPACT_SYSTEM, message, tell)
 
-    def _grounded(self, answer: Answer, system: str, message: str, tell: Progress) -> Answer:
+    def _grounded(
+        self,
+        answer: Answer,
+        system: str,
+        message: str,
+        tell: Progress,
+        fetch_for: str | None = None,
+    ) -> Answer:
+        """fetch_for is the question, when missing code may be fetched for it."""
         tell(WRITING, answer)
         first = self._generator.generate(system, message)
         answer.usage.add(first.usage)
@@ -168,12 +191,19 @@ class Answerer:
             answer.reason = DECLINED
             answer.detail = f"the model returned nothing usable (stopped on {first.stop_reason})"
             return answer
-        if not draft.answerable or not draft.claims:
+        # what the draft being checked was written from. a draft is never
+        # checked against code that was fetched after it was written
+        shown = answer.excerpts
+        if fetch_for is not None and self._fetch_missing:
+            draft, shown, message = self._second_look(
+                answer, fetch_for, system, message, draft, tell
+            )
+        if not _usable(draft):
             answer.reason = NOT_IN_EXCERPTS
             answer.detail = draft.missing
             return answer
 
-        checked = self._check(draft, answer.excerpts)
+        checked = self._check(draft, shown)
         answer.attempts.append(checked)
         tell(CHECKED, answer)
         missing = draft.missing
@@ -182,8 +212,8 @@ class Answerer:
             second = self._generator.generate(system, f"{message}\n\n{prompt.repair_note(checked)}")
             answer.usage.add(second.usage)
             again = second.draft
-            if again is not None and again.answerable and again.claims:
-                rechecked = self._check(again, answer.excerpts)
+            if again is not None and _usable(again):
+                rechecked = self._check(again, shown)
                 answer.attempts.append(rechecked)
                 tell(CHECKED, answer)
                 # a second try can also make things worse. keep the better one
@@ -199,10 +229,81 @@ class Answerer:
         answer.detail = missing
         return answer
 
+    def _second_look(
+        self,
+        answer: Answer,
+        question: str,
+        system: str,
+        message: str,
+        draft: Draft,
+        tell: Progress,
+    ) -> tuple[Draft, list[Excerpt], str]:
+        """Get the code a draft says it was not shown and ask the question again.
+
+        Returns the draft to go on with, the excerpts it was written from and
+        the message that produced it. That is the first draft, unchanged, when
+        there was nothing to fetch or the second one is no use.
+        """
+        before = answer.excerpts
+        wanted = named_but_not_shown(self._conn, self._repo_id, draft.missing, before)
+        more = load_excerpts(self._conn, wanted, total=FETCH_CHARS) if wanted else []
+        if not more:
+            return draft, before, message
+        answer.fetched = more
+        answer.excerpts = before + more
+        tell(FETCHED, answer)
+        wider = prompt.search_message(question, answer.excerpts)
+        tell(WRITING, answer)
+        second = self._generator.generate(system, wider)
+        answer.usage.add(second.usage)
+        again = second.draft
+        if again is None:
+            return draft, before, message
+        if not _usable(draft):
+            # no answer before. whatever comes back now is at least as good,
+            # and if it is still no answer its note is about the wider set
+            return again, answer.excerpts, wider
+        if _usable(again) and settle(self._check(again, answer.excerpts))[0]:
+            return again, answer.excerpts, wider
+        return draft, before, message
+
     def _check(self, draft: Draft, excerpts: list[Excerpt]) -> list[CheckedClaim]:
         cited = sorted({clean_path(c.path) for claim in draft.claims for c in claim.citations})
         files = known_files(self._conn, self._repo_id, cited)
         return check_claims(draft.claims, excerpts, files)
+
+
+def _usable(draft: Draft) -> bool:
+    return draft.answerable and bool(draft.claims)
+
+
+def named_but_not_shown(
+    conn: psycopg.Connection,
+    repo_id: int,
+    note: str,
+    excerpts: list[Excerpt],
+    limit: int = MAX_FETCHED,
+) -> list[int]:
+    """Ids of the symbols a draft's note on what is missing names, in its order.
+
+    The note is prose, so most of what looks like a name in it is not one and
+    finds nothing. A name that fits several symbols is taken to mean the ones
+    in files the model is already reading, and is skipped if that still leaves
+    too many. Symbols the model was shown are left out: fetching them again
+    would change nothing.
+    """
+    have = {(e.path, e.qualified_name) for e in excerpts}
+    reading = {e.path for e in excerpts}
+    wanted: list[int] = []
+    for name in named_symbols(note):
+        matches = lookup_symbol(conn, repo_id, name)
+        matches = [m for m in matches if m.path in reading] or matches
+        if len(matches) > MAX_PER_NAME:
+            continue
+        for match in matches:
+            if (match.path, match.qualified_name) not in have and match.id not in wanted:
+                wanted.append(match.id)
+    return wanted[:limit]
 
 
 def _standing(claims: list[CheckedClaim]) -> tuple[int, int]:
@@ -245,6 +346,7 @@ def build_answerer(
     retriever: str = "hybrid",
     min_similarity: float | None = None,
     k: int = TOP_K,
+    fetch_missing: bool = True,
 ) -> Answerer:
     """An Answerer over one indexed repo, with the gate set up for its embedder."""
     built = registry.build(retriever, context)
@@ -271,4 +373,5 @@ def build_answerer(
         closeness=closeness,
         min_similarity=threshold,
         k=k,
+        fetch_missing=fetch_missing,
     )

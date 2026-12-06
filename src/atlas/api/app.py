@@ -22,7 +22,7 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 from atlas import __version__
 from atlas.answer.claude import ClaudeGenerator, Generator, GeneratorError
 from atlas.answer.model import Answer
-from atlas.answer.pipeline import CHECKED, RETRIEVED, ROUTED, WRITING, build_answerer
+from atlas.answer.pipeline import CHECKED, FETCHED, RETRIEVED, ROUTED, WRITING, build_answerer
 from atlas.answer.verify import clean_path, has_problems, known_files
 from atlas.api import schemas as out
 from atlas.config import Settings, get_settings
@@ -336,8 +336,9 @@ def create_app(
 
         Events, in order: `routed`, `retrieved`, `writing`, `checked` (the last
         two twice when the first draft fails the check), then `answer` with the
-        same body /ask returns. If something breaks there is an `error` event
-        instead of `answer`.
+        same body /ask returns. When the first draft names code it was not
+        shown, `fetched` and another `writing` come before the first `checked`.
+        If something breaks there is an `error` event instead of `answer`.
 
         What the model writes is not streamed word by word. Until a draft has
         been through the checker nobody should be reading it, so the stream
@@ -405,13 +406,17 @@ def _stage(stage: str, answer: Answer) -> dict:
             "similarity": answer.similarity,
             "dependents": len(answer.dependents),
         }
+    if stage == FETCHED:
+        return {"symbols": [e.qualified_name for e in answer.fetched]}
+    # attempts are numbered by calls to the model. a first draft that was
+    # replaced after a fetch is attempt 1 and is never checked
     if stage == WRITING:
-        return {"attempt": len(answer.attempts) + 1, "model": answer.model}
+        return {"attempt": answer.usage.calls + 1, "model": answer.model}
     if stage == CHECKED:
         draft = answer.attempts[-1]
         citations = [c for claim in draft for c in claim.citations]
         return {
-            "attempt": len(answer.attempts),
+            "attempt": answer.usage.calls,
             "statements": len(draft),
             "citations": len(citations),
             "failed_citations": sum(1 for c in citations if c.status != "ok"),

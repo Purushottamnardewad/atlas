@@ -208,6 +208,32 @@ def test_stream_reports_each_stage_and_never_a_draft(shop_repo, test_db_url):
     assert unchecked not in reply.text
 
 
+def test_stream_says_when_missing_code_is_fetched(shop_repo, test_db_url):
+    tax = claim("`tax` multiplies by `TAX_RATE`.", (PRICING, 13, 15))
+    model = Scripted(
+        draft(tax, missing="The body of `Money.rounded` is not shown."),
+        draft(tax, claim("`rounded` rounds `cents`.", (PRICING, 10, 11))),
+    )
+    with client_for(test_db_url, model) as client:
+        reply = client.post(
+            "/repos/shop/ask/stream",
+            params={"retriever": "keyword"},
+            json={"question": "where is tax worked out?", "mode": "search"},
+        )
+
+    events = events_of(reply.text)
+    names = [name for name, _ in events]
+    assert names == ["routed", "retrieved", "writing", "fetched", "writing", "checked", "answer"]
+    assert events[3][1] == {"symbols": ["shop.pricing.Money.rounded"]}
+    # numbered by calls to the model: the draft that was replaced was the first
+    assert events[2][1]["attempt"] == 1 and events[4][1]["attempt"] == 2
+    assert events[5][1]["attempt"] == 2 and events[5][1]["passed"] is True
+    answer = events[-1][1]
+    assert answer["fetched"] == ["shop.pricing.Money.rounded"]
+    assert answer["excerpts"][-1]["qualified_name"] == "shop.pricing.Money.rounded"
+    assert answer["repaired"] is False and len(answer["statements"]) == 2
+
+
 def test_stream_for_a_dependency_question(shop_repo, test_db_url):
     model = Scripted(draft(claim("`total` passes `cart.subtotal` to `tax`.", (PRICING, 17, 18))))
     with client_for(test_db_url, model) as client:

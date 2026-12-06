@@ -26,6 +26,11 @@ export function Progress({ state }: { state: AskState }) {
     const again = attempt.attempt > 1 ? " again" : "";
     steps.push({ text: `${attempt.model ?? "The model"} is writing${again}` });
     if (attempt.checked) steps.push(verdict(attempt));
+    if (attempt.fetched) {
+      // the end of the qualified name is enough here
+      const names = attempt.fetched.map((name) => name.split(".").slice(-2).join("."));
+      steps.push({ text: `Went back for code it said was missing: ${names.join(", ")}` });
+    }
   }
 
   if (!steps.length && !running) return null;

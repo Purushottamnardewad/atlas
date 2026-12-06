@@ -33,6 +33,7 @@ const answer: Answer = {
   dropped: 1,
   repaired: true,
   excerpts: [],
+  fetched: [],
   similarity: 0.82,
   target: null,
   dependents: [],
