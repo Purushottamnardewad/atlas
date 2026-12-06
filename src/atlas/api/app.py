@@ -6,10 +6,11 @@ Claude client are shared and built the first time they are needed, which lets
 the server start, and search by keyword, without either.
 """
 
+import asyncio
 import json
 import queue
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, suppress
 
 import psycopg
@@ -36,6 +37,12 @@ from atlas.retrieval.text import is_test_path
 
 # the most lines /source hands back in one go
 MAX_SOURCE_LINES = 400
+# seconds between looks at whether a stream has an event to send or a reader left
+STREAM_POLL = 0.05
+
+
+class _Stopped(Exception):
+    """Whoever asked is no longer listening, so the answer is given up on."""
 
 
 class NoSuchRepo(Exception):
@@ -330,7 +337,7 @@ def create_app(
 
     @app.post("/repos/{repo}/ask/stream", responses=problems)
     def ask_stream(
-        repo: str, body: out.AskIn, retriever: str = Query("hybrid")
+        request: Request, repo: str, body: out.AskIn, retriever: str = Query("hybrid")
     ) -> StreamingResponse:
         """The same answer as /ask, as server-sent events while it is being made.
 
@@ -339,6 +346,7 @@ def create_app(
         same body /ask returns. When the first draft names code it was not
         shown, `fetched` and another `writing` come before the first `checked`.
         If something breaks there is an `error` event instead of `answer`.
+        Closing the connection stops the work before its next model call.
 
         What the model writes is not streamed word by word. Until a draft has
         been through the checker nobody should be reading it, so the stream
@@ -353,17 +361,23 @@ def create_app(
                 raise HTTPException(422, str(exc)) from exc
 
         events: queue.Queue[tuple[str, dict] | None] = queue.Queue()
+        # set once nobody is reading: the page pressed stop, or went away
+        gone = threading.Event()
+
+        def tell(stage: str, so_far: Answer) -> None:
+            # every model call is announced first, so this is where one is headed off
+            if gone.is_set():
+                raise _Stopped
+            events.put((stage, _stage(stage, so_far)))
 
         def work() -> None:
             try:
                 with pool.connection() as conn:
                     answerer = answerer_for(conn, target, retriever)
-                    answer = answerer.ask(
-                        body.question,
-                        body.mode,
-                        progress=lambda stage, so_far: events.put((stage, _stage(stage, so_far))),
-                    )
+                    answer = answerer.ask(body.question, body.mode, progress=tell)
                 events.put(("answer", out.AnswerOut.of(answer).model_dump()))
+            except _Stopped:
+                pass
             except (GeneratorError, NotReady, EmbedderError, StaleIndex) as exc:
                 events.put(("error", {"detail": str(exc)}))
             except Exception:
@@ -372,14 +386,27 @@ def create_app(
             finally:
                 events.put(None)
 
-        # the worker is not tied to the response: if the reader goes away the
-        # model call in flight still finishes, since it cannot be taken back
+        # the worker is not tied to the response. if the reader goes away the
+        # model call in flight still finishes, since it cannot be taken back,
+        # but no call is made after it
         threading.Thread(target=work, daemon=True).start()
 
-        def stream() -> Iterator[str]:
-            while (event := events.get()) is not None:
-                name, data = event
-                yield f"event: {name}\ndata: {json.dumps(data)}\n\n"
+        async def stream() -> AsyncIterator[str]:
+            try:
+                while True:
+                    try:
+                        event = events.get_nowait()
+                    except queue.Empty:
+                        if await request.is_disconnected():
+                            return
+                        await asyncio.sleep(STREAM_POLL)
+                        continue
+                    if event is None:
+                        return
+                    name, data = event
+                    yield f"event: {name}\ndata: {json.dumps(data)}\n\n"
+            finally:
+                gone.set()
 
         return StreamingResponse(
             stream(),

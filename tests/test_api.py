@@ -1,9 +1,14 @@
 import json
+import socket
+import threading
+import time
 
+import httpx
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 
-from atlas.answer.claude import GeneratorError
+from atlas.answer.claude import Generation, GeneratorError, Usage
 from atlas.api import create_app
 from atlas.config import Settings
 from atlas.embedding import get_embedder
@@ -273,6 +278,57 @@ def test_stream_errors_arrive_as_http_or_as_an_event(shop_repo, test_db_url):
     events = events_of(mid.text)
     assert events[-1] == ("error", {"detail": "the Claude API returned 529: overloaded"})
     assert "answer" not in dict(events)
+
+
+def test_stream_makes_no_further_model_call_once_the_reader_has_gone(shop_repo, test_db_url):
+    class Slow:
+        """Holds its first draft back until the test lets go of it."""
+
+        name = "slow"
+
+        def __init__(self) -> None:
+            self.calls = 0
+            self.started = threading.Event()
+            self.release = threading.Event()
+
+        def generate(self, system, message):
+            self.calls += 1
+            self.started.set()
+            self.release.wait(5)
+            # cites lines that are not there, so a second call would follow
+            bad = draft(claim("`tax` also emails the customer.", (PRICING, 90, 95)))
+            return Generation(bad, "end_turn", Usage(1, 100, 10))
+
+    model = Slow()
+    app = client_for(test_db_url, model).app
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 5
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.01)
+        with httpx.stream(
+            "POST",
+            f"http://127.0.0.1:{port}/repos/shop/ask/stream",
+            params={"retriever": "keyword"},
+            json={"question": "where is tax worked out?", "mode": "search"},
+            timeout=5,
+        ) as reply:
+            assert reply.status_code == 200
+            assert model.started.wait(5)
+        # the reader has hung up while the first call is still out
+        time.sleep(0.5)
+        model.release.set()
+        time.sleep(0.5)
+    finally:
+        server.should_exit = True
+        thread.join(5)
+
+    assert model.calls == 1
 
 
 def test_cors_is_off_unless_asked_for(shop_repo, test_db_url):
