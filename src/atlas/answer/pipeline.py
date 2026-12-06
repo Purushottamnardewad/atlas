@@ -38,6 +38,20 @@ from atlas.retrieval.vector import VectorRetriever
 # symbols handed to the model for a search question
 TOP_K = 10
 
+# the stages an answer goes through, for anyone who wants to watch. each is
+# reported with the answer as it stands at that point
+ROUTED = "routed"
+RETRIEVED = "retrieved"
+WRITING = "writing"
+CHECKED = "checked"
+
+Progress = Callable[[str, Answer], None]
+
+
+def _quiet(stage: str, answer: Answer) -> None:
+    pass
+
+
 # dependents the model gets code for. the rest are counted, and the caller
 # still has the full list from the graph
 MAX_DEPENDENTS_SHOWN = 25
@@ -77,24 +91,30 @@ class Answerer:
         self._depth = depth
         self._min_confidence = min_confidence
 
-    def ask(self, question: str, mode: str = "auto") -> Answer:
-        """mode is auto, search or impact. auto lets the question decide."""
+    def ask(self, question: str, mode: str = "auto", progress: Progress | None = None) -> Answer:
+        """mode is auto, search or impact. auto lets the question decide.
+
+        progress is called at each stage with the answer so far. Nothing the
+        model wrote is in it until it has been checked.
+        """
         if mode not in ("auto", "search", "impact"):
             raise ValueError("mode must be auto, search or impact")
+        tell = progress or _quiet
         if mode == "search":
             chosen = Route("search")
         else:
             chosen = route(self._conn, self._repo_id, question, assume_dependents=mode == "impact")
         if chosen.mode == "impact":
-            return self._impact(question, chosen)
+            return self._impact(question, chosen, tell)
         if mode == "impact":
             answer = Answer(question, "impact", "abstained", AMBIGUOUS)
             answer.detail = "the question does not name a symbol the index knows"
             return answer
-        return self._search(question)
+        return self._search(question, tell)
 
-    def _search(self, question: str) -> Answer:
+    def _search(self, question: str, tell: Progress) -> Answer:
         answer = Answer(question, "search", "abstained", model=self._generator.name)
+        tell(ROUTED, answer)
         if self._closeness is not None and self._min_similarity > 0:
             answer.similarity = self._closeness(question)
             if answer.similarity < self._min_similarity:
@@ -107,10 +127,11 @@ class Answerer:
             answer.reason = NO_MATCH
             answer.detail = "the search found nothing"
             return answer
+        tell(RETRIEVED, answer)
         message = prompt.search_message(question, answer.excerpts)
-        return self._grounded(answer, prompt.SEARCH_SYSTEM, message)
+        return self._grounded(answer, prompt.SEARCH_SYSTEM, message, tell)
 
-    def _impact(self, question: str, chosen: Route) -> Answer:
+    def _impact(self, question: str, chosen: Route, tell: Progress) -> Answer:
         answer = Answer(question, "impact", "abstained", model=self._generator.name)
         if chosen.ambiguous:
             answer.reason = AMBIGUOUS
@@ -119,6 +140,7 @@ class Answerer:
             return answer
         target = chosen.matches[0]
         answer.target = target
+        tell(ROUTED, answer)
         answer.dependents = dependents(
             self._conn, target.id, depth=self._depth, min_confidence=self._min_confidence
         )
@@ -131,12 +153,14 @@ class Answerer:
         uses = reference_excerpts(self._conn, direct[:MAX_DEPENDENTS_SHOWN])
         own = load_excerpts(self._conn, [target.id], per_symbol=3000)
         answer.excerpts = own + uses
+        tell(RETRIEVED, answer)
         message = prompt.impact_message(
             question, target, answer.excerpts, answer.dependents, len(uses)
         )
-        return self._grounded(answer, prompt.IMPACT_SYSTEM, message)
+        return self._grounded(answer, prompt.IMPACT_SYSTEM, message, tell)
 
-    def _grounded(self, answer: Answer, system: str, message: str) -> Answer:
+    def _grounded(self, answer: Answer, system: str, message: str, tell: Progress) -> Answer:
+        tell(WRITING, answer)
         first = self._generator.generate(system, message)
         answer.usage.add(first.usage)
         draft = first.draft
@@ -151,14 +175,17 @@ class Answerer:
 
         checked = self._check(draft, answer.excerpts)
         answer.attempts.append(checked)
+        tell(CHECKED, answer)
         missing = draft.missing
         if has_problems(checked):
+            tell(WRITING, answer)
             second = self._generator.generate(system, f"{message}\n\n{prompt.repair_note(checked)}")
             answer.usage.add(second.usage)
             again = second.draft
             if again is not None and again.answerable and again.claims:
                 rechecked = self._check(again, answer.excerpts)
                 answer.attempts.append(rechecked)
+                tell(CHECKED, answer)
                 # a second try can also make things worse. keep the better one
                 if _standing(rechecked) >= _standing(checked):
                     checked, missing = rechecked, again.missing
