@@ -227,6 +227,9 @@ class AnswerOut(BaseModel):
     # when the name in the question fits more than one symbol
     candidates: list[SymbolOut]
     usage: UsageOut
+    # a demo answer kept from an earlier asking of the same question. usage is
+    # what that asking cost: this one made no model call
+    saved: bool = False
 
     @classmethod
     def of(cls, answer: Answer) -> "AnswerOut":
@@ -257,6 +260,26 @@ class AnswerOut(BaseModel):
 
 class Problem(BaseModel):
     detail: str
+
+
+class LimitsOut(BaseModel):
+    demo: bool
+    # whether repositories can be added, refreshed and removed through the API
+    manage_repos: bool
+    # whether repositories can be added at all, and from a folder on the server
+    add_repos: bool
+    add_paths: bool
+    # demo mode only: questions the caller may still send to the model
+    asks_left_hour: int | None = None
+    asks_left_today: int | None = None
+    # demo mode only: true once today's budget for questions is used up
+    budget_reached: bool = False
+    max_question: int | None = None
+    # demo mode only: public GitHub repos the caller may still add today, how
+    # long one stays and how big it may be
+    adds_left_today: int | None = None
+    repo_hours: int | None = None
+    max_repo_mb: int | None = None
 
 
 class AmbiguousSymbol(Problem):

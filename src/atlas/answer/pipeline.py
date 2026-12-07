@@ -97,6 +97,7 @@ class Answerer:
         depth: int = 2,
         min_confidence: str = "medium",
         fetch_missing: bool = True,
+        max_calls: int | None = None,
     ) -> None:
         self._conn = conn
         self._repo_id = repo_id
@@ -110,6 +111,12 @@ class Answerer:
         self._min_confidence = min_confidence
         # search questions only: go back for code the first draft names as missing
         self._fetch_missing = fetch_missing
+        # the most model calls one question may make. None is no limit: the
+        # first draft, a second after a fetch and a repair make three
+        self._max_calls = max_calls
+
+    def _room(self, answer: Answer) -> bool:
+        return self._max_calls is None or answer.usage.calls < self._max_calls
 
     def ask(self, question: str, mode: str = "auto", progress: Progress | None = None) -> Answer:
         """mode is auto, search or impact. auto lets the question decide.
@@ -199,7 +206,7 @@ class Answerer:
         # what the draft being checked was written from. a draft is never
         # checked against code that was fetched after it was written
         shown = answer.excerpts
-        if fetch_for is not None and self._fetch_missing:
+        if fetch_for is not None and self._fetch_missing and self._room(answer):
             draft, shown, message = self._second_look(
                 answer, fetch_for, system, message, draft, tell
             )
@@ -212,7 +219,7 @@ class Answerer:
         answer.attempts.append(checked)
         tell(CHECKED, answer)
         missing = draft.missing
-        if has_problems(checked):
+        if has_problems(checked) and self._room(answer):
             tell(WRITING, answer)
             second = self._generator.generate(system, f"{message}\n\n{prompt.repair_note(checked)}")
             answer.usage.add(second.usage)
@@ -391,6 +398,7 @@ def build_answerer(
     min_similarity: float | None = None,
     k: int = TOP_K,
     fetch_missing: bool = True,
+    max_calls: int | None = None,
 ) -> Answerer:
     """An Answerer over one indexed repo, with the gate set up for its embedder."""
     built = registry.build(retriever, context)
@@ -422,4 +430,5 @@ def build_answerer(
         min_similarity=threshold,
         k=k,
         fetch_missing=fetch_missing,
+        max_calls=max_calls,
     )

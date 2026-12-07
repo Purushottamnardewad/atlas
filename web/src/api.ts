@@ -120,6 +120,23 @@ export interface Usage {
   cost_usd: number | null;
 }
 
+// what the server allows, from /limits. a public demo limits questions
+export interface Limits {
+  demo: boolean;
+  manage_repos: boolean;
+  asks_left_hour: number | null;
+  asks_left_today: number | null;
+  budget_reached: boolean;
+  max_question: number | null;
+  // whether repositories can be added at all, and from a folder on the server
+  add_repos: boolean;
+  add_paths: boolean;
+  // demo only: public GitHub repos the visitor may still add today, how long one stays and how big
+  adds_left_today: number | null;
+  repo_hours: number | null;
+  max_repo_mb: number | null;
+}
+
 export interface Answer {
   question: string;
   mode: string;
@@ -137,6 +154,8 @@ export interface Answer {
   dependents: Dependent[];
   candidates: Sym[];
   usage: Usage;
+  // a demo answer kept from when somebody asked the same before. no model call this time
+  saved?: boolean;
 }
 
 export type Mode = "auto" | "search" | "impact";
@@ -223,6 +242,7 @@ async function get<T>(input: string, signal?: AbortSignal): Promise<T> {
 const repoPath = (repo: string) => `/repos/${encodeURIComponent(repo)}`;
 
 export const listRepos = (signal?: AbortSignal) => get<Repo[]>(url("/repos"), signal);
+export const getLimits = (signal?: AbortSignal) => get<Limits>(url("/limits"), signal);
 
 async function send<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
   const response = await request(url(path), {

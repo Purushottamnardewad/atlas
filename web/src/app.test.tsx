@@ -3,7 +3,7 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Answer, Job, Repo } from "./api";
+import type { Answer, Job, Limits, Repo } from "./api";
 import { App } from "./App";
 
 const repo: Repo = {
@@ -49,6 +49,33 @@ const answer: Answer = {
   usage: { model: "claude-opus-5-5", calls: 2, input_tokens: 9000, output_tokens: 700, cost_usd: 0.05 },
 };
 
+const local: Limits = {
+  demo: false,
+  manage_repos: true,
+  asks_left_hour: null,
+  asks_left_today: null,
+  budget_reached: false,
+  max_question: null,
+  add_repos: true,
+  add_paths: true,
+  adds_left_today: null,
+  repo_hours: null,
+  max_repo_mb: null,
+};
+
+const demo: Limits = {
+  ...local,
+  demo: true,
+  manage_repos: false,
+  add_paths: false,
+  asks_left_hour: 3,
+  asks_left_today: 15,
+  max_question: 300,
+  adds_left_today: 2,
+  repo_hours: 24,
+  max_repo_mb: 50,
+};
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -78,6 +105,8 @@ function serveRepos(repos: () => Repo[], ...routes: Route[]) {
     }
     // no job running unless a test says so
     if (url.pathname === "/jobs" && method === "GET") return json([]);
+    // not a demo unless a test says so
+    if (url.pathname === "/limits") return json(local);
     throw new Error(`the page asked for ${url.pathname}, which this test did not expect`);
   });
   return calls;
@@ -530,4 +559,84 @@ test("with nothing indexed, the page offers to add a repository", async () => {
 
   await user.click(await screen.findByRole("button", { name: "Add a repository" }));
   expect(screen.getByRole("dialog", { name: "Repositories" })).toBeTruthy();
+});
+
+test("in demo mode questions left are counted and kept answers are free", async () => {
+  const user = userEvent.setup();
+  let left = 3;
+  serve(
+    (url) => (url.pathname === "/limits" ? json({ ...demo, asks_left_hour: left }) : undefined),
+    (url) => {
+      if (url.pathname !== "/repos/django/ask/stream") return undefined;
+      left -= 1;
+      return events(["answer", { ...answer, saved: true }]);
+    },
+  );
+  render(<App />);
+
+  expect(await screen.findByText("3 questions left this hour. Questions asked before are free.")).toBeTruthy();
+  expect(screen.getByLabelText("Question").getAttribute("maxlength")).toBe("300");
+
+  await user.type(screen.getByLabelText("Question"), "Where is the session cookie set?");
+  await user.click(screen.getByRole("button", { name: "Ask" }));
+
+  expect(await screen.findByText(/Asked before, so this answer was kept. No model call was made./)).toBeTruthy();
+  expect(await screen.findByText("2 questions left this hour. Questions asked before are free.")).toBeTruthy();
+});
+
+test("in demo mode a refused question says why", async () => {
+  const user = userEvent.setup();
+  serve(
+    (url) => (url.pathname === "/limits" ? json({ ...demo, budget_reached: true }) : undefined),
+    (url) =>
+      url.pathname === "/repos/django/ask/stream"
+        ? json({ detail: "The demo has used today's budget for questions." }, 429)
+        : undefined,
+  );
+  render(<App />);
+
+  expect(await screen.findByText(/Today's budget for questions is used up/)).toBeTruthy();
+  await user.type(screen.getByLabelText("Question"), "Where is the session cookie set?");
+  await user.click(screen.getByRole("button", { name: "Ask" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/used today's budget/);
+});
+
+test("in demo mode the sheet takes a GitHub link and nothing else", async () => {
+  const user = userEvent.setup();
+  const added: Job = {
+    id: "j1",
+    action: "add",
+    repo: "acme-shop",
+    source: "https://github.com/acme/shop.git",
+    embed: true,
+    state: "done",
+    stage: "embedding",
+    done: 0,
+    total: 0,
+    detail: "acme-shop was already added. It is ready to use.",
+    files: 12,
+    symbols: 80,
+    started: 0,
+    finished: 1,
+    stopping: false,
+  };
+  const calls = serve(
+    (url) => (url.pathname === "/limits" ? json(demo) : undefined),
+    (url, init) => (url.pathname === "/repos" && init?.method === "POST" ? json(added, 202) : undefined),
+  );
+  render(<App />);
+
+  await user.click(await screen.findByRole("button", { name: "Add or manage repositories" }));
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).queryByRole("radio")).toBeNull();
+  expect(within(sheet).queryByLabelText("Name")).toBeNull();
+  expect(within(sheet).queryByRole("button", { name: "Remove" })).toBeNull();
+  expect(within(sheet).getByText(/removed after 24 hours.*up to 50 MB.*2 more today/i)).toBeTruthy();
+
+  await user.type(within(sheet).getByLabelText("GitHub link"), "https://github.com/acme/shop");
+  await user.click(within(sheet).getByRole("button", { name: "Add" }));
+
+  expect(await within(sheet).findByText(/already added/)).toBeTruthy();
+  const sent = calls.find((c) => c.url.pathname === "/repos" && c.init?.method === "POST");
+  expect(JSON.parse(String(sent?.init?.body))).toMatchObject({ url: "https://github.com/acme/shop" });
 });

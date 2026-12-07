@@ -26,7 +26,7 @@ from atlas.embedding import Embedder, EmbedderError
 from atlas.embedding import store as embedding_store
 from atlas.graph import queries
 from atlas.indexing import index_repo
-from atlas.indexing.discover import NotAGitRepo
+from atlas.indexing.discover import NotAGitRepo, discover
 from atlas.indexing.indexer import RepoNameTaken
 
 # names end up in URLs and folder names, so they are kept plain
@@ -82,6 +82,13 @@ class Job:
     cancel: threading.Event = field(default_factory=threading.Event, repr=False)
     clone: Path | None = field(default=None, repr=False)  # a folder this job is cloning into
     process: subprocess.Popen | None = field(default=None, repr=False)
+    # for a repo a demo visitor added: who, and the limits it is held to
+    visitor: str | None = field(default=None, repr=False)
+    max_files: int | None = field(default=None, repr=False)
+    deadline: float | None = field(default=None, repr=False)  # for git, as time.time()
+    # called once the repo is in the index, and once the job is over
+    on_indexed: "Callable[[Job], None] | None" = field(default=None, repr=False)
+    on_end: "Callable[[Job], None] | None" = field(default=None, repr=False)
 
     def view(self) -> dict:
         return {
@@ -142,7 +149,8 @@ class Manager:
         name = self._name(name, folder.name)
         return self._start(Job(_new_id(), "add", name, str(folder), embed), folder)
 
-    def add_url(self, url: str, name: str | None, embed: bool) -> Job:
+    def add_url(self, url: str, name: str | None, embed: bool, **limits) -> Job:
+        """limits are Job fields: visitor, max_files, deadline, on_indexed, on_end."""
         url = url.strip()
         if not URL.match(url):
             raise Invalid(
@@ -153,7 +161,7 @@ class Manager:
         target = self._clone_dir / name
         if target.exists():
             raise Busy(f"{target} already exists. Add it as a local folder or remove it first")
-        job = Job(_new_id(), "add", name, url, embed, stage="cloning")
+        job = Job(_new_id(), "add", name, url, embed, stage="cloning", **limits)
         job.clone = target
         return self._start(job, target)
 
@@ -228,6 +236,13 @@ class Manager:
                 self._git(job, "fetch", [*here, "fetch", "--depth", "1", "origin", branch])
                 self._git(job, "update", [*here, "reset", "--hard", "FETCH_HEAD"])
             self._check(job)
+            if job.max_files is not None:
+                found = len(discover(root))
+                if found > job.max_files:
+                    raise Invalid(
+                        f"{job.repo} has {found:,} Python and TypeScript files. Up to"
+                        f" {job.max_files:,} can be added here."
+                    )
 
             # one transaction, so it either all lands or none of it does. a stop
             # asked for in the middle takes effect once it is through
@@ -236,6 +251,8 @@ class Manager:
                 report = index_repo(conn, root, name=job.repo)
             job.files, job.symbols = report.files_seen, report.symbols
             job.clone = None
+            if job.on_indexed:
+                job.on_indexed(job)
             if not report.files_seen:
                 job.state = "done"
                 job.detail = "No Python or TypeScript files found. There is nothing to search."
@@ -268,6 +285,8 @@ class Manager:
         finally:
             job.process = None
             job.finished = time.time()
+            if job.on_end:
+                job.on_end(job)
 
     def _embed(self, job: Job) -> None:
         try:
@@ -305,6 +324,10 @@ class Manager:
                     job.process.kill()
                     job.process.communicate()
                     raise _Cancelled from None
+                if job.deadline is not None and time.time() > job.deadline:
+                    job.process.kill()
+                    job.process.communicate()
+                    raise Invalid(f"git {label} took too long and was stopped") from None
         code, job.process = job.process.returncode, None
         self._check(job)
         if code:

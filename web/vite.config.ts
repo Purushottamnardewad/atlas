@@ -13,6 +13,7 @@ export default defineConfig({
       "/repos": api,
       "/health": api,
       "/jobs": api,
+      "/limits": api,
     },
   },
   test: {

@@ -11,6 +11,7 @@ import ipaddress
 import json
 import queue
 import threading
+import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, suppress
 
@@ -23,11 +24,12 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 
 from atlas import __version__
 from atlas.answer.claude import ClaudeGenerator, Generator, GeneratorError
-from atlas.answer.model import Answer
+from atlas.answer.model import Answer, Usage
 from atlas.answer.pipeline import CHECKED, FETCHED, RETRIEVED, ROUTED, WRITING, build_answerer
 from atlas.answer.verify import clean_path, has_problems, known_files
 from atlas.api import schemas as out
-from atlas.api.manage import Busy, Invalid, Manager
+from atlas.api.limits import CLONE_SECONDS, Demo, OverLimit, TooLong
+from atlas.api.manage import Busy, Invalid, Job, Manager, _new_id
 from atlas.config import Settings, get_settings
 from atlas.embedding import Embedder, EmbedderError, get_embedder
 from atlas.embedding.shared import SharedEmbedder
@@ -41,6 +43,8 @@ from atlas.retrieval.text import is_test_path
 MAX_SOURCE_LINES = 400
 # seconds between looks at whether a stream has an event to send or a reader left
 STREAM_POLL = 0.05
+# stops nginx and friends from holding events back
+STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
 
 class _Stopped(Exception):
@@ -53,6 +57,31 @@ class NoSuchRepo(Exception):
 
 class NotReady(Exception):
     """The request is fine but something it needs is not set up."""
+
+
+class _Run:
+    """One question on its way through the pipeline: the events it gave and
+    the answer so far, which carries what it used of the model."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, dict]] = []
+        self.answer: Answer | None = None
+
+    def note(self, stage: str, so_far: Answer) -> tuple[str, dict]:
+        self.answer = so_far
+        event = (stage, _stage(stage, so_far))
+        self.events.append(event)
+        return event
+
+    def finish(self, answer: Answer) -> tuple[str, dict]:
+        self.answer = answer
+        event = ("answer", out.AnswerOut.of(answer).model_dump())
+        self.events.append(event)
+        return event
+
+    @property
+    def usage(self) -> Usage:
+        return self.answer.usage if self.answer else Usage()
 
 
 def create_app(
@@ -76,6 +105,7 @@ def create_app(
         )
 
     embedder = SharedEmbedder(make_embedder or default_embedder)
+    demo: Demo | None = None
     manager_ready: list[Manager] = []
     build_generator = make_generator or default_generator
     generators: dict[str, Generator] = {}
@@ -89,6 +119,8 @@ def create_app(
         timeout=5,
         open=False,
     )
+    if settings.demo:
+        demo = Demo(settings, pool)
 
     def warm_up() -> None:
         # if it can't load, the request that needs it will say why
@@ -145,7 +177,7 @@ def create_app(
         reaching in, by DNS rebinding among other ways. A POST must be JSON,
         which a plain form on another site cannot send without CORS allowing it.
         """
-        if not settings.manage_repos:
+        if not settings.manage_repos or demo:
             raise HTTPException(403, "adding and removing repositories is switched off here")
         try:
             caller = ipaddress.ip_address(request.client.host if request.client else "")
@@ -157,6 +189,90 @@ def create_app(
         kind = request.headers.get("content-type", "")
         if request.method == "POST" and not kind.startswith("application/json"):
             raise HTTPException(415, "send JSON")
+
+    def json_only(request: Request) -> None:
+        kind = request.headers.get("content-type", "")
+        if request.method == "POST" and not kind.startswith("application/json"):
+            raise HTTPException(415, "send JSON")
+
+    def may_add(request: Request) -> None:
+        """In demo mode anyone may add a public GitHub repo, within limits."""
+        if demo and demo.adding:
+            json_only(request)
+        else:
+            from_this_machine(request)
+
+    def may_stop(request: Request, job_id: str) -> None:
+        """In demo mode a visitor may stop a job they started."""
+        if demo:
+            with suppress(LookupError):
+                if manager().job(job_id).visitor == demo.visitor(request):
+                    return
+        from_this_machine(request)
+
+    def sweep() -> None:
+        """Drop the repos visitors added that have had their time."""
+        if demo:
+            for repo in demo.expired():
+                with suppress(Busy):
+                    manager().remove(repo)
+
+    def demo_add(request: Request, body: out.AddRepoIn) -> Job:
+        assert demo
+        if body.path:
+            raise Invalid("Paste a GitHub link. Folders on the server cannot be added here.")
+        who = demo.visitor(request)
+        sweep()
+        name, url = demo.github(body.url or "")
+        with pool.connection() as conn:
+            existing = next((r for r in queries.list_repos(conn) if r.name == name), None)
+        if existing:
+            # somebody added it already. it is free to share
+            demo.own(existing.id, who)
+            job = Job(_new_id(), "add", name, url, True, state="done", stage="embedding")
+            job.detail = f"{name} was already added. It is ready to use."
+            with pool.connection() as conn:
+                job.files, job.symbols = conn.execute(
+                    "select (select count(*) from files where repo_id = %s),"
+                    " (select count(*) from symbols where repo_id = %s)",
+                    (existing.id, existing.id),
+                ).fetchone()
+            job.finished = time.time()
+            return job
+        if demo.added() >= demo.max_repos:
+            raise Busy(
+                f"The demo holds {demo.max_repos} added repositories at a time. Try again later."
+            )
+        demo.adds.take(who)
+
+        def indexed(job: Job) -> None:
+            with pool.connection() as conn:
+                demo.own(queries.get_repo(conn, job.repo).id, who)
+
+        def ended(job: Job) -> None:
+            # an add that never reached the index does not count
+            if job.files is None:
+                demo.adds.give_back(who)
+
+        try:
+            return manager().add_url(
+                url,
+                name,
+                True,
+                visitor=who,
+                max_files=demo.max_files,
+                deadline=time.time() + CLONE_SECONDS,
+                on_indexed=indexed,
+                on_end=ended,
+            )
+        except Busy as exc:
+            demo.adds.give_back(who)
+            if any(job.state == "running" for job in manager().jobs()):
+                raise Busy("Another repository is being added. Try again in a minute.") from exc
+            raise Busy(f"{name} cannot be added right now.") from exc
+        except Exception:
+            demo.adds.give_back(who)
+            raise
 
     def generator_for(model: str | None) -> Generator:
         name = model or settings.answer_model
@@ -173,7 +289,11 @@ def create_app(
         context = registry.Context(conn, repo.id, embedder.get)
         try:
             return build_answerer(
-                context, generator, retriever=retriever, min_similarity=settings.min_similarity
+                context,
+                generator,
+                retriever=retriever,
+                min_similarity=settings.min_similarity,
+                max_calls=demo.max_calls if demo else None,
             )
         except (EmbedderError, StaleIndex) as exc:
             raise NotReady(str(exc)) from exc
@@ -196,6 +316,14 @@ def create_app(
 
     @app.exception_handler(Invalid)
     def invalid(request: Request, exc: Invalid):
+        return JSONResponse({"detail": str(exc)}, status_code=422)
+
+    @app.exception_handler(OverLimit)
+    def over_limit(request: Request, exc: OverLimit):
+        return JSONResponse({"detail": str(exc)}, status_code=429)
+
+    @app.exception_handler(TooLong)
+    def too_long(request: Request, exc: TooLong):
         return JSONResponse({"detail": str(exc)}, status_code=422)
 
     @app.exception_handler(Busy)
@@ -226,9 +354,37 @@ def create_app(
         status = "ok" if database == "ok" else "degraded"
         return {"status": status, "database": database, "version": __version__}
 
+    @app.get("/limits")
+    def limits(request: Request) -> out.LimitsOut:
+        """What this server allows. In demo mode, how many questions the caller has left."""
+        if demo is None:
+            manage = settings.manage_repos
+            return out.LimitsOut(
+                demo=False, manage_repos=manage, add_repos=manage, add_paths=manage
+            )
+        who = demo.visitor(request)
+        hour, today = demo.visitors.left(who)
+        return out.LimitsOut(
+            demo=True,
+            manage_repos=False,
+            add_repos=demo.adding,
+            add_paths=False,
+            asks_left_hour=hour,
+            asks_left_today=today,
+            budget_reached=demo.budget.reached(),
+            max_question=demo.max_question,
+            adds_left_today=demo.adds.left(who)[1] if demo.adding else 0,
+            repo_hours=demo.repo_hours,
+            max_repo_mb=demo.max_repo_mb,
+        )
+
     @app.get("/repos")
-    def repos(conn: psycopg.Connection = Depends(connection)) -> list[out.RepoOut]:
-        """Every indexed repository."""
+    def repos(
+        request: Request, conn: psycopg.Connection = Depends(connection)
+    ) -> list[out.RepoOut]:
+        """Every indexed repository. In demo mode, without those other visitors added."""
+        sweep()
+        hidden = demo.hidden(demo.visitor(request)) if demo else set()
         counts = {
             repo_id: (files, symbols, chunks)
             for repo_id, files, symbols, chunks in conn.execute(
@@ -255,6 +411,7 @@ def create_app(
                 manager().cloned(repo.root_path),
             )
             for repo in queries.list_repos(conn)
+            if repo.id not in hidden
         ]
 
     @app.post(
@@ -265,15 +422,18 @@ def create_app(
             409: {"model": out.Problem},
             422: {"model": out.Problem},
         },
-        dependencies=[Depends(from_this_machine)],
+        dependencies=[Depends(may_add)],
     )
-    def add_repo(body: out.AddRepoIn) -> out.JobOut:
+    def add_repo(request: Request, body: out.AddRepoIn) -> out.JobOut:
         """Index a folder on this machine, or clone a git URL and index that.
 
         Returns at once with a job to follow at /jobs/{id}: indexing takes
         seconds, embedding minutes. One job runs at a time. Only allowed from
-        this machine.
+        this machine, except in demo mode, where anyone may add a public
+        GitHub repository within the demo's limits.
         """
+        if demo:
+            return out.JobOut(**demo_add(request, body).view())
         if bool(body.path) == bool(body.url):
             raise Invalid("give a folder path or a git URL, one of the two")
         if body.path:
@@ -311,9 +471,14 @@ def create_app(
         return Response(status_code=204)
 
     @app.get("/jobs")
-    def jobs() -> list[out.JobOut]:
-        """Jobs that add or refresh repos, newest first. The last twenty are kept."""
-        return [out.JobOut(**job.view()) for job in manager().jobs()]
+    def jobs(request: Request) -> list[out.JobOut]:
+        """Jobs that add or refresh repos, newest first. The last twenty are kept.
+        In demo mode, only the caller's own."""
+        mine = manager().jobs()
+        if demo:
+            who = demo.visitor(request)
+            mine = [job for job in mine if job.visitor == who]
+        return [out.JobOut(**job.view()) for job in mine]
 
     @app.get("/jobs/{job_id}", responses={404: {"model": out.Problem}})
     def job(job_id: str) -> out.JobOut:
@@ -325,7 +490,7 @@ def create_app(
     @app.delete(
         "/jobs/{job_id}",
         responses={404: {"model": out.Problem}},
-        dependencies=[Depends(from_this_machine)],
+        dependencies=[Depends(may_stop)],
     )
     def stop_job(job_id: str) -> out.JobOut:
         """Stop a job. A clone stops at once; indexing finishes first, since it
@@ -442,8 +607,11 @@ def create_app(
             lines=[out.Line(number=n, text=known.text.get(n, "")) for n in range(start, last + 1)],
         )
 
-    @app.post("/repos/{repo}/ask", responses={**problems, 502: {"model": out.Problem}})
+    limited = {**problems, 429: {"model": out.Problem, "description": "A demo limit was reached"}}
+
+    @app.post("/repos/{repo}/ask", responses={**limited, 502: {"model": out.Problem}})
     def ask(
+        request: Request,
         repo: str,
         body: out.AskIn,
         retriever: str = Query("hybrid"),
@@ -454,13 +622,34 @@ def create_app(
         This calls the Claude API, so it costs money and takes a few seconds.
         """
         target = find_repo(conn, repo)
+        if demo:
+            kept = demo.saved(target.id, body.question, body.mode)
+            if kept:
+                return out.AnswerOut(**{**kept[-1][1], "saved": True})
         try:
             answerer = answerer_for(conn, target, retriever)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        return out.AnswerOut.of(answerer.ask(body.question, body.mode))
+        if not demo:
+            return out.AnswerOut.of(answerer.ask(body.question, body.mode))
+        who = demo.visitor(request)
+        demo.admit(who, body.question)
+        run = _Run()
+        try:
+            run.finish(answerer.ask(body.question, body.mode, progress=run.note))
+        finally:
+            demo.done(who, run.usage)
+        keep(target.id, body, run)
+        return out.AnswerOut(**run.events[-1][1])
 
-    @app.post("/repos/{repo}/ask/stream", responses=problems)
+    def keep(repo_id: int, body: out.AskIn, run: _Run) -> None:
+        """Keep a demo answer so the next person asking the same pays nothing."""
+        if demo and run.usage.calls:
+            # an answer that could not be kept is still an answer
+            with suppress(psycopg.Error, PoolTimeout):
+                demo.save(repo_id, body.question, body.mode, run.events)
+
+    @app.post("/repos/{repo}/ask/stream", responses=limited)
     def ask_stream(
         request: Request, repo: str, body: out.AskIn, retriever: str = Query("hybrid")
     ) -> StreamingResponse:
@@ -480,27 +669,37 @@ def create_app(
         # checked before the stream opens, so these come back as plain HTTP errors
         with pool.connection() as conn:
             target = find_repo(conn, repo)
+            kept = demo.saved(target.id, body.question, body.mode) if demo else None
+            if kept:
+                return _replay(kept)
             try:
                 answerer_for(conn, target, retriever)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
+        who = demo.visitor(request) if demo else ""
+        if demo:
+            demo.admit(who, body.question)
 
         events: queue.Queue[tuple[str, dict] | None] = queue.Queue()
         # set once nobody is reading: the page pressed stop, or went away
         gone = threading.Event()
+        run = _Run()
 
         def tell(stage: str, so_far: Answer) -> None:
+            event = run.note(stage, so_far)
             # every model call is announced first, so this is where one is headed off
             if gone.is_set():
                 raise _Stopped
-            events.put((stage, _stage(stage, so_far)))
+            events.put(event)
 
         def work() -> None:
             try:
                 with pool.connection() as conn:
                     answerer = answerer_for(conn, target, retriever)
                     answer = answerer.ask(body.question, body.mode, progress=tell)
-                events.put(("answer", out.AnswerOut.of(answer).model_dump()))
+                events.put(run.finish(answer))
+                # paid for even when the reader has gone, so worth keeping
+                keep(target.id, body, run)
             except _Stopped:
                 pass
             except (GeneratorError, NotReady, EmbedderError, StaleIndex) as exc:
@@ -509,6 +708,8 @@ def create_app(
                 events.put(("error", {"detail": "the server failed while answering"}))
                 raise
             finally:
+                if demo:
+                    demo.done(who, run.usage)
                 events.put(None)
 
         # the worker is not tied to the response. if the reader goes away the
@@ -528,23 +729,31 @@ def create_app(
                         continue
                     if event is None:
                         return
-                    name, data = event
-                    yield f"event: {name}\ndata: {json.dumps(data)}\n\n"
+                    yield _sse(*event)
             finally:
                 gone.set()
 
-        return StreamingResponse(
-            stream(),
-            media_type="text/event-stream",
-            # stops nginx and friends from holding events back
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        )
+        return StreamingResponse(stream(), media_type="text/event-stream", headers=STREAM_HEADERS)
 
     # last, so the API routes above win. without a build there is just the API
     if (settings.web_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
 
     return app
+
+
+def _sse(name: str, data: dict) -> str:
+    return f"event: {name}\ndata: {json.dumps(data)}\n\n"
+
+
+def _replay(events: list[tuple[str, dict]]) -> StreamingResponse:
+    """A kept answer, sent the way it was first sent. No model is called."""
+
+    async def stream() -> AsyncIterator[str]:
+        for name, data in events:
+            yield _sse(name, {**data, "saved": True} if name == "answer" else data)
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers=STREAM_HEADERS)
 
 
 def _stage(stage: str, answer: Answer) -> dict:

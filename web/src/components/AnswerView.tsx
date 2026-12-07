@@ -154,6 +154,7 @@ function StatementView({ statement, onOpen }: { statement: Statement; onOpen: (p
 
 function usage(answer: Answer): string {
   const { usage } = answer;
+  if (answer.saved) return "Asked before, so this answer was kept. No model call was made.";
   if (!usage.calls) return "No model call was made.";
   const parts = [
     usage.model ?? "model",

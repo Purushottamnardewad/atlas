@@ -23,6 +23,10 @@ PRICES = {
 }
 
 
+# the most a call may write, thinking included. well above the size of an answer
+MAX_TOKENS = 8000
+
+
 class GeneratorError(Exception):
     pass
 
@@ -54,12 +58,11 @@ class ClaudeGenerator:
         model: str,
         api_key: str | None = None,
         effort: str | None = None,
-        max_tokens: int = 8000,
+        max_tokens: int = MAX_TOKENS,
         client: anthropic.Anthropic | None = None,
     ) -> None:
         self.name = model
         self._effort = effort
-        # thinking counts towards this, so it is well above the size of an answer
         self._max_tokens = max_tokens
         hint = "Put ANTHROPIC_API_KEY in the environment or in .env."
         try:

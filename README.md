@@ -162,6 +162,69 @@ from. Copy `.env.example` to start. Everything has a working default.
 | `ATLAS_MANAGE_REPOS` | `true` | Set to `false` to stop the API adding, refreshing and removing repos |
 | `ATLAS_CLONE_DIR` | `.atlas/repos` | Where repos added by git URL are cloned |
 
+## Demo mode
+
+Set `ATLAS_DEMO=true` to put Atlas on a public site without handing out your API key's
+budget. With it on:
+
+- Each visitor gets a few questions an hour and a day.
+- Questions stop for the day before they could pass a dollar budget. Before each question
+  starts, Atlas holds back the most it could cost. That way questions running at the same
+  time can't overshoot.
+- A question can make at most two model calls instead of three.
+- Questions are capped in length.
+- Every answer is kept. The same question asked again is answered from the kept copy for
+  free and doesn't count against the visitor. A kept answer is dropped when the repo is
+  indexed again.
+- Visitors can add public GitHub repositories, within limits. Folders on the server, refresh
+  and remove are switched off.
+
+Search and Dependents never call the model. They stay unlimited. A question turned away
+before any model call doesn't count either.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `ATLAS_DEMO` | `false` | Turns demo mode on |
+| `ATLAS_DAILY_BUDGET` | `1.0` | Dollars a day of questions may cost. Resets at midnight UTC |
+| `ATLAS_ASKS_PER_HOUR` | `5` | Questions one visitor may send to the model per hour |
+| `ATLAS_ASKS_PER_DAY` | `20` | And per day |
+| `ATLAS_MAX_MODEL_CALLS` | `2` | Model calls one question may make |
+| `ATLAS_DEMO_QUESTION_CHARS` | `300` | Longest question allowed |
+| `ATLAS_DEMO_ADDS_PER_DAY` | `2` | GitHub repos one visitor may add per day. `0` turns adding off |
+| `ATLAS_DEMO_MAX_REPO_MB` | `50` | Largest repo by GitHub's size, which includes history |
+| `ATLAS_DEMO_MAX_FILES` | `1000` | Most Python and TypeScript files in an added repo |
+| `ATLAS_DEMO_REPO_HOURS` | `24` | An added repo is removed this long after the last visitor added it |
+| `ATLAS_DEMO_MAX_REPOS` | `20` | Added repos kept at once across all visitors |
+| `ATLAS_CLIENT_IP_HEADER` | none | Header with the visitor's address behind a proxy, such as `CF-Connecting-IP` |
+
+Demo mode needs a model whose price Atlas knows. It refuses to start otherwise.
+`claude-sonnet-5-5` is a good choice for it: it answered as well as Opus on the benchmark
+for a bit over half the price. Spending is kept in the database and survives a
+restart. Visitor counts are kept in memory and a restart clears them.
+
+### Repos visitors add
+
+A visitor pastes a GitHub link into the **+** sheet. Before anything is cloned, Atlas asks
+GitHub's API whether the repo exists, is public and is under the size limit. It then
+clones `https://github.com/<owner>/<name>.git`, built from GitHub's answer rather than from
+what the visitor typed. The repo is indexed as `owner-name`, with smart search.
+
+- Each visitor sees the repos you indexed plus the ones they added. If two visitors add
+  the same repo, it's cloned once and both see it.
+- A clone that takes over two minutes is stopped. A repo with too many files is refused
+  before indexing and its clone is deleted.
+- An add that fails doesn't count against the visitor.
+- Expired repos are removed the next time anyone loads the repo list.
+- One repo is added at a time. A second visitor gets "Try again in a minute".
+
+GitHub allows 60 lookups an hour without a token, per server address. Past that, adding
+fails with a message until the hour is up.
+
+Only set `ATLAS_CLIENT_IP_HEADER` when the server can't be reached except through that
+proxy. Anyone can send the header. On an open server one visitor could pose as many.
+Also set a monthly spend limit on the API key itself in the Anthropic Console, in case
+something here goes wrong.
+
 ## HTTP API
 
 `atlas serve` also exposes the API. Interactive docs are at `http://127.0.0.1:8000/docs`.
@@ -176,10 +239,11 @@ from. Copy `.env.example` to start. Everything has a working default.
 | `GET /repos/{repo}/source?path=...&start=&end=` | Lines of a file as indexed |
 | `POST /repos/{repo}/ask` | A checked answer as JSON |
 | `POST /repos/{repo}/ask/stream` | The same answer as server-sent events |
-| `POST /repos` | Add a repo: `{"path": ...}` or `{"url": ...}`, with optional `name` and `embed`. Returns a job |
+| `POST /repos` | Add a repo: `{"path": ...}` or `{"url": ...}`, with optional `name` and `embed`. Returns a job. In demo mode, a GitHub `url` only |
 | `POST /repos/{repo}/refresh` | Index again. Pulls first if Atlas cloned it |
 | `DELETE /repos/{repo}` | Drop it from the index. Deletes the folder only if Atlas cloned it |
 | `GET /jobs`, `GET /jobs/{id}` | Progress of add and refresh jobs |
+| `GET /limits` | What the server allows. In demo mode, the caller's questions and adds left |
 | `DELETE /jobs/{id}` | Stop a job |
 
 ```bash
@@ -226,6 +290,8 @@ and the design reasoning in [docs/design.md](docs/design.md).
   that add, refresh and remove repos only accept requests from this machine.
 - **The repository must be a git repo.** Atlas lists files with `git ls-files`. Ignored
   files are skipped. A plain folder needs `git init` first.
+- **Symlinks are skipped.** A link could point at any file on the server. Linked files
+  are never indexed, even when they point inside the repo.
 - **Embedding big repos takes a while.** About 10 minutes for Django. Until every chunk has a
   vector the web UI treats the repo as keyword-only.
 - **Git URLs must be `https://` or ssh.** Private repos work if your git login already has
@@ -251,7 +317,7 @@ src/atlas/
   embedding/      local, OpenAI-compatible and hashing embedders
   retrieval/      BM25, vector and hybrid search, grep and BM25 baselines
   answer/         excerpts, prompt, the Claude call, citation checker, pipeline
-  api/            FastAPI routes, event stream, repo management jobs
+  api/            FastAPI routes, event stream, repo management jobs, demo limits
   eval/           benchmark runner, metrics, answer scoring, judge
   db/             migration runner and numbered .sql migrations
 web/              React and Vite UI

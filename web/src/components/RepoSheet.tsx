@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from "react";
-import { ApiError, addRepo, refreshRepo, removeRepo, stopJob, type Job, type Repo } from "../api";
+import { ApiError, addRepo, refreshRepo, removeRepo, stopJob, type Job, type Limits, type Repo } from "../api";
 import { count } from "../format";
 
 type Kind = "path" | "url";
@@ -13,6 +13,8 @@ interface Props {
   repos: Repo[];
   // the newest job, running or finished
   job: Job | null;
+  // what the server allows. a public demo only takes GitHub links
+  limits?: Limits | null;
   onJob: (job: Job) => void;
   // the list of repos may have changed
   onChanged: () => void;
@@ -22,8 +24,11 @@ interface Props {
 
 // A sheet over the page for adding, refreshing and removing repositories.
 // The work runs on the server; this starts it and shows how far it has got.
-export function RepoSheet({ repos, job, onJob, onChanged, onChoose, onClose }: Props) {
-  const [kind, setKind] = useState<Kind>("path");
+export function RepoSheet({ repos, job, limits = null, onJob, onChanged, onChoose, onClose }: Props) {
+  // a public demo takes a GitHub link and nothing else: no folders, names or choices
+  const github = limits?.add_paths === false;
+  const manage = limits?.manage_repos ?? true;
+  const [kind, setKind] = useState<Kind>(github ? "url" : "path");
   const [where, setWhere] = useState("");
   const [name, setName] = useState("");
   const [embed, setEmbed] = useState(true);
@@ -68,7 +73,7 @@ export function RepoSheet({ repos, job, onJob, onChanged, onChoose, onClose }: P
     <div className="sheet-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" onKeyDown={keys}>
         <header>
-          <h2 id="sheet-title">Repositories</h2>
+          <h2 id="sheet-title">{github ? "Add a repository" : "Repositories"}</h2>
           <button
             type="button"
             className="quiet glyph close"
@@ -99,80 +104,91 @@ export function RepoSheet({ repos, job, onJob, onChanged, onChoose, onClose }: P
         )}
 
         <form className="add" onSubmit={add}>
-          <h3>Add a repository</h3>
-          <div
-            className="tabs"
-            role="radiogroup"
-            aria-label="Where it is"
-            onKeyDown={stepKind}
-            style={
-              {
-                "--count": KINDS.length,
-                "--at": KINDS.findIndex((k) => k.id === kind),
-              } as CSSProperties
-            }
-          >
-            <span className="thumb" aria-hidden="true" />
-            {KINDS.map((k) => (
-              <button
-                key={k.id}
-                type="button"
-                role="radio"
-                aria-checked={kind === k.id}
-                tabIndex={kind === k.id ? 0 : -1}
-                className={kind === k.id ? "tab on" : "tab"}
-                onClick={() => setKind(k.id)}
-              >
-                {k.label}
-              </button>
-            ))}
-          </div>
+          {!github && <h3>Add a repository</h3>}
+          {!github && (
+            <div
+              className="tabs"
+              role="radiogroup"
+              aria-label="Where it is"
+              onKeyDown={stepKind}
+              style={
+                {
+                  "--count": KINDS.length,
+                  "--at": KINDS.findIndex((k) => k.id === kind),
+                } as CSSProperties
+              }
+            >
+              <span className="thumb" aria-hidden="true" />
+              {KINDS.map((k) => (
+                <button
+                  key={k.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={kind === k.id}
+                  tabIndex={kind === k.id ? 0 : -1}
+                  className={kind === k.id ? "tab on" : "tab"}
+                  onClick={() => setKind(k.id)}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+          )}
           <input
             ref={field}
             value={where}
             onChange={(e) => setWhere(e.target.value)}
-            aria-label={kind === "path" ? "Folder path" : "Git URL"}
+            aria-label={github ? "GitHub link" : kind === "path" ? "Folder path" : "Git URL"}
             placeholder={kind === "path" ? "/Users/you/code/project" : "https://github.com/encode/httpx"}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
           />
-          <p className="muted small hint">
-            {kind === "path"
-              ? "Paste the full path of a git repository. In Finder, right-click the folder, hold Option and pick Copy as Pathname."
-              : "Public repositories work. Private ones work if git on this Mac can already clone them."}
-          </p>
-          <div className="add-row">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              aria-label="Name"
-              placeholder="Name (optional)"
-              spellCheck={false}
-              autoCapitalize="off"
-            />
-            <label className="check">
-              <input type="checkbox" checked={embed} onChange={(e) => setEmbed(e.target.checked)} />
-              Smart search
-            </label>
-          </div>
-          <p className="muted small hint">
-            Finds code by meaning, not only by matching words. Adds about a minute per 4,000 functions.
-            Nothing here uses the Claude API.
-          </p>
+          {github ? (
+            <p className="muted small hint">{githubHint(limits)}</p>
+          ) : (
+            <>
+              <p className="muted small hint">
+                {kind === "path"
+                  ? "Paste the full path of a git repository. In Finder, right-click the folder, hold Option and pick Copy as Pathname."
+                  : "Public repositories work. Private ones work if git on this Mac can already clone them."}
+              </p>
+              <div className="add-row">
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  aria-label="Name"
+                  placeholder="Name (optional)"
+                  spellCheck={false}
+                  autoCapitalize="off"
+                />
+                <label className="check">
+                  <input type="checkbox" checked={embed} onChange={(e) => setEmbed(e.target.checked)} />
+                  Smart search
+                </label>
+              </div>
+              <p className="muted small hint">
+                Finds code by meaning, not only by matching words. Adds about a minute per 4,000 functions.
+                Nothing here uses the Claude API.
+              </p>
+            </>
+          )}
           {error && (
             <p className="error" role="alert">
               {error}
             </p>
           )}
           <div className="add-actions">
-            <button type="submit" disabled={busy || sending || !where.trim()}>
+            <button
+              type="submit"
+              disabled={busy || sending || !where.trim() || (github && limits?.adds_left_today === 0)}
+            >
               {sending ? "Adding…" : "Add"}
             </button>
           </div>
         </form>
 
-        {repos.length > 0 && (
+        {manage && repos.length > 0 && (
           <section>
             <h3>Indexed</h3>
             <ul className="rows repo-list">
@@ -392,4 +408,17 @@ function says(stage: Stage, job: Job, done: boolean): string {
           ? `Building smart search: ${job.done.toLocaleString("en-US")} of ${job.total.toLocaleString("en-US")}`
           : "Building smart search";
   }
+}
+
+function githubHint(limits: Limits | null): string {
+  const hours = limits?.repo_hours ?? 24;
+  const mb = limits?.max_repo_mb;
+  const left = limits?.adds_left_today;
+  const parts = [
+    `Paste a link to a public GitHub repository with Python or TypeScript code. Only you see it here and it is removed after ${hours} hours.`,
+  ];
+  if (mb) parts.push(`Repositories up to ${mb} MB.`);
+  if (left === 0) parts.push("You have added as many as you can today.");
+  else if (left != null) parts.push(`You can add ${left} more today.`);
+  return parts.join(" ");
 }

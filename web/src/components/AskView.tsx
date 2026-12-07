@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
-import { ApiError, ask, retrieverFor, type Mode, type Place, type Repo, type Sym } from "../api";
+import { ApiError, ask, retrieverFor, type Limits, type Mode, type Place, type Repo, type Sym } from "../api";
 import { idle, reduce } from "../askState";
 import { when } from "../format";
 import { forget, keep, load, type Saved } from "../history";
@@ -16,9 +16,13 @@ const EXAMPLES = [
 interface Props {
   repo: Repo;
   onOpen: (place: Place) => void;
+  // null when the server does not say. then nothing is limited
+  limits?: Limits | null;
+  // after each question, so the count of questions left can be read again
+  onAsked?: () => void;
 }
 
-export function AskView({ repo, onOpen }: Props) {
+export function AskView({ repo, onOpen, limits = null, onAsked }: Props) {
   const [question, setQuestion] = useState("");
   const [mode, setMode] = useState<Mode>("auto");
   const [state, dispatch] = useReducer(reduce, idle);
@@ -59,6 +63,8 @@ export function AskView({ repo, onOpen }: Props) {
       if (stop.signal.aborted) return;
       const detail = error instanceof ApiError ? error.message : "something went wrong in the page";
       dispatch({ type: "failed", detail });
+    } finally {
+      onAsked?.();
     }
   }
 
@@ -99,7 +105,7 @@ export function AskView({ repo, onOpen }: Props) {
           placeholder={`Ask about ${repo.name}`}
           aria-label="Question"
           rows={2}
-          maxLength={2000}
+          maxLength={limits?.max_question ?? 2000}
         />
         <div className="ask-controls">
           <label>
@@ -110,7 +116,7 @@ export function AskView({ repo, onOpen }: Props) {
               <option value="impact">what depends on something</option>
             </select>
           </label>
-          <span className="muted small">Each question calls the Claude API and costs a few cents.</span>
+          <span className="muted small">{note(limits)}</span>
           {/* keyed apart: were one button reused for both, the click that stops would go on to submit */}
           {state.running ? (
             <button key="stop" type="button" className="stop" onClick={stop}>
@@ -161,4 +167,12 @@ export function AskView({ repo, onOpen }: Props) {
       {state.answer && <AnswerView answer={state.answer} onOpen={onOpen} onPick={pick} />}
     </div>
   );
+}
+
+function note(limits: Limits | null): string {
+  if (!limits?.demo) return "Each question calls the Claude API and costs a few cents.";
+  if (limits.budget_reached) return "Today's budget for questions is used up. Questions asked before still work.";
+  const left = limits.asks_left_hour ?? 0;
+  if (!left) return "No questions left this hour. Questions asked before still work.";
+  return `${left} ${left === 1 ? "question" : "questions"} left this hour. Questions asked before are free.`;
 }

@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { ApiError, getJob, listJobs, listRepos, type Job, type Place, type Repo } from "./api";
+import {
+  ApiError,
+  getJob,
+  getLimits,
+  listJobs,
+  listRepos,
+  type Job,
+  type Limits,
+  type Place,
+  type Repo,
+} from "./api";
 import { AskView } from "./components/AskView";
 import { ImpactView } from "./components/ImpactView";
 import { Logo } from "./components/Logo";
@@ -28,6 +38,17 @@ export function App() {
   const [place, setPlace] = useState<Place | null>(null);
   const [managing, setManaging] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
+  const [limits, setLimits] = useState<Limits | null>(null);
+  // an older server has no /limits and lets repositories be managed
+  const canAdd = limits?.add_repos ?? true;
+
+  function readLimits(signal?: AbortSignal) {
+    getLimits(signal)
+      .then(setLimits)
+      .catch(() => {
+        // nothing to show. questions go ahead and the server says if one is refused
+      });
+  }
 
   function reload(signal?: AbortSignal) {
     listRepos(signal)
@@ -43,6 +64,7 @@ export function App() {
   useEffect(() => {
     const stop = new AbortController();
     reload(stop.signal);
+    readLimits(stop.signal);
     // a repo may be being added from before this page was loaded
     listJobs(stop.signal)
       .then((list) => setJob(list[0] ?? null))
@@ -140,17 +162,19 @@ export function App() {
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  className="quiet glyph"
-                  onClick={() => manage(true)}
-                  aria-label="Add or manage repositories"
-                  title="Add or manage repositories"
-                >
-                  <svg viewBox="0 0 12 12" aria-hidden="true">
-                    <path d="M6 1.5v9M1.5 6h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                  </svg>
-                </button>
+                {canAdd && (
+                  <button
+                    type="button"
+                    className="quiet glyph"
+                    onClick={() => manage(true)}
+                    aria-label="Add or manage repositories"
+                    title="Add or manage repositories"
+                  >
+                    <svg viewBox="0 0 12 12" aria-hidden="true">
+                      <path d="M6 1.5v9M1.5 6h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                    </svg>
+                  </button>
+                )}
                 {working ? (
                   <button type="button" className="quiet job-chip" onClick={() => manage(true)}>
                     {working.action === "add" ? "Adding" : "Refreshing"} {working.repo}
@@ -177,12 +201,20 @@ export function App() {
           {repos && !repos.length && (
             <div className="empty">
               <h2>Nothing is indexed yet</h2>
-              <p className="muted">
-                Add a git repository to get started. Use a folder on this Mac or a git URL.
-              </p>
-              <button type="button" className="primary" onClick={() => manage(true)}>
-                {working ? `Adding ${working.repo}…` : "Add a repository"}
-              </button>
+              {canAdd ? (
+                <>
+                  <p className="muted">
+                    {limits?.add_paths === false
+                      ? "Add a public GitHub repository to get started."
+                      : "Add a git repository to get started. Use a folder on this Mac or a git URL."}
+                  </p>
+                  <button type="button" className="primary" onClick={() => manage(true)}>
+                    {working ? `Adding ${working.repo}…` : "Add a repository"}
+                  </button>
+                </>
+              ) : (
+                <p className="muted">No repositories are set up on this server yet.</p>
+              )}
             </div>
           )}
           {!repos && !error && <p className="muted">Loading…</p>}
@@ -212,7 +244,7 @@ export function App() {
               </nav>
               {/* all three stay mounted so switching tabs does not throw away a paid answer */}
               <section hidden={tab !== "ask"}>
-                <AskView repo={repo} onOpen={show} />
+                <AskView repo={repo} onOpen={show} limits={limits} onAsked={() => readLimits()} />
               </section>
               <section hidden={tab !== "search"}>
                 <SearchView repo={repo} onOpen={show} />
@@ -225,11 +257,17 @@ export function App() {
         </main>
         {repo && place && <SourcePanel repo={repo.name} place={place} onClose={() => show(null)} />}
       </div>
-      {managing && (
+      {managing && canAdd && (
         <RepoSheet
           repos={repos ?? []}
           job={job}
-          onJob={setJob}
+          limits={limits}
+          onJob={(next) => {
+            setJob(next);
+            // a repo somebody else added is ready at once, with no job to follow
+            if (next.state !== "running") reload();
+            readLimits();
+          }}
           onChanged={() => reload()}
           onChoose={(name) => {
             choose(name);

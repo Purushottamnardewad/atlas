@@ -41,6 +41,32 @@ class Settings(BaseSettings):
     # where repositories added by git URL are cloned to
     clone_dir: Path = Path(".atlas/repos")
 
+    # a public demo: questions are limited and paid for once, and repositories
+    # cannot be added or removed. the settings below only apply with it on
+    demo: bool = False
+    # dollars a day of questions may cost. resets at midnight UTC
+    daily_budget: float = 1.0
+    # questions one visitor may send to the model
+    asks_per_hour: int = 5
+    asks_per_day: int = 20
+    # model calls one question may make. 2 keeps fetching missing code but
+    # gives up the repair when the fetch already took the second call
+    max_model_calls: int = 2
+    demo_question_chars: int = 300
+    # visitors adding public GitHub repositories. 0 turns it off
+    demo_adds_per_day: int = 2
+    # GitHub's size for the repo, history included
+    demo_max_repo_mb: int = 50
+    demo_max_files: int = 1000
+    # an added repo is removed this long after the last visitor added it
+    demo_repo_hours: int = 24
+    # added repos kept at once, across all visitors
+    demo_max_repos: int = 20
+    # header that names the visitor's address when a proxy sits in front, such
+    # as CF-Connecting-IP behind Cloudflare. only set it when the server cannot
+    # be reached except through that proxy, since anyone can send the header
+    client_ip_header: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:
