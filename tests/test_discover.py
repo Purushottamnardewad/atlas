@@ -62,6 +62,20 @@ def test_list_files_skips_files_deleted_from_disk(tmp_path):
     assert list_files(tmp_path) == ["keep.py"]
 
 
+def test_list_files_skips_symlinks(tmp_path):
+    secret = tmp_path / "secret.env"
+    secret.write_text("KEY=1\n")
+    repo = tmp_path / "repo"
+    write_repo(repo, {"real.py": "", "pkg/__init__.py": ""})
+    (repo / "leak.py").symlink_to(secret)
+    (repo / "inner.py").symlink_to(repo / "real.py")
+    (repo / "linked").symlink_to(tmp_path, target_is_directory=True)
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+
+    assert list_files(repo) == ["pkg/__init__.py", "real.py"]
+    assert {f.path for f in discover(repo)} == {"pkg/__init__.py", "real.py"}
+
+
 def test_discover_only_returns_source_files(tmp_path):
     write_repo(
         tmp_path,

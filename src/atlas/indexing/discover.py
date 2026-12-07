@@ -47,7 +47,20 @@ def list_files(root: Path) -> list[str]:
     paths = {p for p in out.split("\0") if p}
     # deleted-but-not-staged files are still in the index, and submodules show
     # up as a path that is a directory
-    return sorted(p for p in paths if (root / p).is_file())
+    return sorted(p for p in paths if _inside(root, p))
+
+
+def _inside(root: Path, path: str) -> bool:
+    """A regular file that is really in the repo.
+
+    A symlink is left out even when it points inside. One that points out could
+    be named x.py and lead to any file this machine can read, which would then
+    be indexed and handed to whoever asks for its source.
+    """
+    full = root / path
+    if full.is_symlink() or not full.is_file():
+        return False
+    return full.resolve().is_relative_to(root.resolve())
 
 
 def blob_sha(data: bytes) -> str:
