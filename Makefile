@@ -15,9 +15,10 @@ migrate:
 serve:
 	uv run atlas serve
 
-# builds the UI into web/dist, where `atlas serve` picks it up
+# builds the UI into web/dist, where `atlas serve` picks it up. for a site
+# that puts Atlas under a path: make web BASE=/atlas/
 web:
-	cd web && npm ci && npm run build
+	cd web && npm ci && ATLAS_BASE=$(BASE) npm run build
 
 test:
 	uv run pytest

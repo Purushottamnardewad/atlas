@@ -1,0 +1,14 @@
+# deploy with: npx wrangler deploy   (run `npx wrangler secret put PROXY_SECRET` once first)
+name = "atlas-path"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# only these two paths come to the Worker. the rest of the site is untouched
+routes = [
+  { pattern = "purushottamnardewad.com/atlas", zone_name = "purushottamnardewad.com" },
+  { pattern = "purushottamnardewad.com/atlas/*", zone_name = "purushottamnardewad.com" },
+]
+
+[vars]
+# the tunnel's public hostname. it answers nobody without the secret
+ORIGIN = "https://atlas-origin.purushottamnardewad.com"

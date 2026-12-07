@@ -280,7 +280,18 @@ def test_stream_errors_arrive_as_http_or_as_an_event(shop_repo, test_db_url):
     assert "answer" not in dict(events)
 
 
-def test_stream_makes_no_further_model_call_once_the_reader_has_gone(shop_repo, test_db_url):
+# the second way is how it runs behind the proxy, so the layer in front of the
+# app must not hide that the reader has gone
+@pytest.mark.parametrize(
+    ("front", "prefix", "headers"),
+    [
+        ({}, "", {}),
+        ({"base_path": "/atlas", "proxy_secret": "s"}, "/atlas", {"X-Atlas-Proxy": "s"}),
+    ],
+)
+def test_stream_makes_no_further_model_call_once_the_reader_has_gone(
+    shop_repo, test_db_url, front, prefix, headers
+):
     class Slow:
         """Holds its first draft back until the test lets go of it."""
 
@@ -300,7 +311,7 @@ def test_stream_makes_no_further_model_call_once_the_reader_has_gone(shop_repo, 
             return Generation(bad, "end_turn", Usage(1, 100, 10))
 
     model = Slow()
-    app = client_for(test_db_url, model).app
+    app = client_for(test_db_url, model, **front).app
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -313,9 +324,10 @@ def test_stream_makes_no_further_model_call_once_the_reader_has_gone(shop_repo, 
             time.sleep(0.01)
         with httpx.stream(
             "POST",
-            f"http://127.0.0.1:{port}/repos/shop/ask/stream",
+            f"http://127.0.0.1:{port}{prefix}/repos/shop/ask/stream",
             params={"retriever": "keyword"},
             json={"question": "where is tax worked out?", "mode": "search"},
+            headers=headers,
             timeout=5,
         ) as reply:
             assert reply.status_code == 200
@@ -353,3 +365,42 @@ def test_serves_the_web_ui_when_it_has_been_built(shop_repo, test_db_url, tmp_pa
     assert "<title>Atlas</title>" in page.text
     # the page does not get in the way of the API
     assert repos.json()[0]["name"] == "shop"
+
+
+@pytest.mark.parametrize("base", ["/atlas", "atlas", "/atlas/"])
+def test_served_under_a_base_path(shop_repo, test_db_url, tmp_path, base):
+    (tmp_path / "index.html").write_text("<title>Atlas</title>")
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "app.js").write_text("// the page")
+    with client_for(test_db_url, web_dir=tmp_path, base_path=base) as client:
+        bare = client.get("/atlas?x=1", follow_redirects=False)
+        page = client.get("/atlas/")
+        script = client.get("/atlas/assets/app.js")
+        repos = client.get("/atlas/repos")
+        search = client.get("/atlas/repos/shop/search", params={"q": "tax", "retriever": "keyword"})
+        # straight to the server, without the path, still works
+        direct = client.get("/repos")
+
+    assert bare.status_code == 308 and bare.headers["location"] == "/atlas/?x=1"
+    assert "<title>Atlas</title>" in page.text and script.text == "// the page"
+    assert repos.json()[0]["name"] == "shop" and search.json()["hits"]
+    assert direct.status_code == 200
+
+
+def test_a_proxy_secret_shuts_out_everyone_without_it(shop_repo, test_db_url):
+    model = Scripted(draft(claim("`tax` multiplies by `TAX_RATE`.", (PRICING, 13, 15))))
+    with client_for(test_db_url, model, proxy_secret="s3cret", base_path="/atlas") as client:
+        none = client.get("/atlas/repos")
+        wrong = client.get("/atlas/repos", headers={"X-Atlas-Proxy": "guess"})
+        health = client.get("/health")
+        right = client.get("/atlas/repos", headers={"X-Atlas-Proxy": "s3cret"})
+        stream = client.post(
+            "/atlas/repos/shop/ask/stream",
+            params={"retriever": "keyword"},
+            json={"question": "where is tax worked out?", "mode": "search"},
+            headers={"X-Atlas-Proxy": "s3cret"},
+        )
+
+    assert none.status_code == wrong.status_code == health.status_code == 403
+    assert right.status_code == 200
+    assert events_of(stream.text)[-1][1]["status"] == "answered"

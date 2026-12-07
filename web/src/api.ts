@@ -196,8 +196,9 @@ export class ApiError extends Error {
   }
 }
 
-// set VITE_API_BASE when the API is not on the page's own origin
-const BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
+// the API sits where the page was served from: under /atlas when the page was
+// built for that path. set VITE_API_BASE when the API is somewhere else
+const BASE = (import.meta.env.VITE_API_BASE ?? import.meta.env.BASE_URL).replace(/\/$/, "");
 
 function url(path: string, params: Record<string, string | number | undefined> = {}): string {
   const query = new URLSearchParams();

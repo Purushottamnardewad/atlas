@@ -7,6 +7,7 @@ the server start, and search by keyword, without either.
 """
 
 import asyncio
+import hmac
 import ipaddress
 import json
 import queue
@@ -57,6 +58,41 @@ class NoSuchRepo(Exception):
 
 class NotReady(Exception):
     """The request is fine but something it needs is not set up."""
+
+
+class _Front:
+    """In front of every request: the proxy's secret, then the base path.
+
+    Plain ASGI rather than Starlette's middleware class, which gets in the way
+    of streaming and of noticing that a reader has gone.
+    """
+
+    def __init__(self, app, base: str, secret: str | None) -> None:
+        self.app = app
+        # /atlas, whether it was written atlas, /atlas or /atlas/
+        self.base = f"/{base.strip('/')}" if base.strip("/") else ""
+        self.secret = secret.encode() if secret else None
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        if self.secret is not None:
+            sent = dict(scope["headers"]).get(b"x-atlas-proxy", b"")
+            if not hmac.compare_digest(sent, self.secret):
+                reply = JSONResponse({"detail": "not reachable this way"}, status_code=403)
+                await reply(scope, receive, send)
+                return
+        path = scope["path"]
+        if self.base and path == self.base:
+            # the page's own links are relative to the folder, so it needs the slash
+            query = scope.get("query_string", b"").decode()
+            target = f"{self.base}/" + (f"?{query}" if query else "")
+            await Response(status_code=308, headers={"Location": target})(scope, receive, send)
+            return
+        if self.base and path.startswith(f"{self.base}/"):
+            scope = {**scope, "path": path[len(self.base) :]}
+        await self.app(scope, receive, send)
 
 
 class _Run:
@@ -739,6 +775,9 @@ def create_app(
     if (settings.web_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
 
+    # added last, so it runs first
+    if settings.base_path or settings.proxy_secret:
+        app.add_middleware(_Front, base=settings.base_path, secret=settings.proxy_secret)
     return app
 
 

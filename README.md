@@ -161,6 +161,8 @@ from. Copy `.env.example` to start. Everything has a working default.
 | `ATLAS_WEB_DIR` | `web/dist` | Where `atlas serve` looks for the built UI |
 | `ATLAS_MANAGE_REPOS` | `true` | Set to `false` to stop the API adding, refreshing and removing repos |
 | `ATLAS_CLONE_DIR` | `.atlas/repos` | Where repos added by git URL are cloned |
+| `ATLAS_BASE_PATH` | none | Path the site serves Atlas under, such as `/atlas`. Build the UI with `make web BASE=/atlas/` to match |
+| `ATLAS_PROXY_SECRET` | none | When set, every request must carry it in `X-Atlas-Proxy`. For a proxy in front |
 
 ## Demo mode
 
@@ -282,6 +284,11 @@ answer costs about $0.05 and takes about 7 seconds. The full numbers are in
 [docs/evaluation.md](docs/evaluation.md), the misses in [docs/failures.md](docs/failures.md)
 and the design reasoning in [docs/design.md](docs/design.md).
 
+## Putting it on your site
+
+[deploy/README.md](deploy/README.md) covers serving Atlas at a path like
+`example.com/atlas` through a Cloudflare Worker and Tunnel, with demo mode on.
+
 ## Gotchas and limitations
 
 - **Every `ask` costs money.** About $0.05 with the default model. Stop in the UI prevents
@@ -321,6 +328,7 @@ src/atlas/
   eval/           benchmark runner, metrics, answer scoring, judge
   db/             migration runner and numbered .sql migrations
 web/              React and Vite UI
+deploy/           Cloudflare Worker and tunnel config for serving at /atlas
 benchmarks/       questions and gold answers for Django, httpx and Hono
 docs/             design, evaluation and failure write-ups
 tests/            pytest suite

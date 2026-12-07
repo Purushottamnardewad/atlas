@@ -1,0 +1,10 @@
+# cloudflared config for the server that runs Atlas. copy it to
+# ~/.cloudflared/config.yml and fill in the tunnel id from `cloudflared tunnel create`.
+tunnel: <tunnel-id>
+credentials-file: /home/<user>/.cloudflared/<tunnel-id>.json
+
+ingress:
+  # the Worker forwards here. Atlas refuses anything without the secret
+  - hostname: atlas-origin.purushottamnardewad.com
+    service: http://127.0.0.1:8000
+  - service: http_status:404

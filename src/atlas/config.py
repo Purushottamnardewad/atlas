@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     manage_repos: bool = True
     # where repositories added by git URL are cloned to
     clone_dir: Path = Path(".atlas/repos")
+    # the path the site serves Atlas under, such as /atlas for example.com/atlas.
+    # requests under it have it taken off. build the UI for the same path
+    base_path: str = ""
+    # when set, every request must carry it in X-Atlas-Proxy. the proxy in front
+    # adds it, so nobody can reach the server around the proxy and its limits
+    proxy_secret: str | None = None
 
     # a public demo: questions are limited and paid for once, and repositories
     # cannot be added or removed. the settings below only apply with it on
