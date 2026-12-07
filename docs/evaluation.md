@@ -1,13 +1,13 @@
 # Evaluation
 
-How Atlas is measured, every number, and what the numbers cannot tell you. Where it goes
+How Atlas is measured, every number and what the numbers cannot tell you. Where it goes
 wrong, with examples, is in [failures.md](failures.md).
 
 Everything retrieval-related gets measured on [benchmarks/django-5.1](../benchmarks/django-5.1),
 which is pinned to the Django 5.1 release commit. Two sets of questions:
 
 - **curated** (126): "where is X done" questions worded without the name of the function
-  that answers them, so plain text search doesn't win by construction. `atlas eval check`
+  that answers them so plain text search doesn't win by construction. `atlas eval check`
   refuses a question that spells out its own answer.
 - **commits** (183): subjects of ticket-fixing commits made between Django 5.1 and 5.2,
   for example *"Fixed RecursionError when stacking FilteredRelation joins."* The gold
@@ -21,14 +21,14 @@ Every question and a link to its gold answer is in
 
 Each retriever returns a ranked list of symbols out of the 41,763 in the repo.
 
-- **Right symbol**: the result has to be the gold function itself, or a function defined
+- **Right symbol**: the result has to be the gold function itself or a function defined
   inside it (a closure is part of the function that contains it). A method of a gold
-  class does not count, and neither does the class around a gold method.
+  class does not count and neither does the class around a gold method.
 - **Right file** is the same ranking with repeated files removed.
 - `hit@k` is the share of questions with a gold answer in the top k, `mrr` is the mean
   of 1/rank of the first one (0 below rank 10).
 - Brackets are 95% bootstrap intervals over questions. With 126 and 183 questions they
-  are wide, and differences inside them should not be read as wins.
+  are wide and differences inside them should not be read as wins.
 
 ## Results
 
@@ -82,9 +82,9 @@ compare`) for anything called a difference:
 - **Hybrid against the BM25 baseline**: right function in the top 10 goes from 0.30 to
   0.80 on curated and from 0.27 to 0.72 on commits. Paired gain +0.50 [+0.38, +0.62]
   and +0.46 [+0.36, +0.56].
-- **The two tracks want different things.** Curated questions avoid the answer's name,
+- **The two tracks want different things.** Curated questions avoid the answer's name
   and there vector search is far ahead of keyword search (0.84 against 0.61). Commit
-  subjects tend to name what they fix, and there keyword search is ahead (0.72 against
+  subjects tend to name what they fix and there keyword search is ahead (0.72 against
   0.63).
 - **Hybrid is the safe choice, not the best one everywhere.** It is level with the
   better of the two on each track: no different from vector on curated (-0.05
@@ -101,9 +101,9 @@ laptop, including embedding the question.
 
 ## Dependency graph
 
-"What depends on this" is only as good as the graph, so the graph is measured too. For
+"What depends on this" is only as good as the graph so the graph is measured too. For
 each symbol, [jedi](https://github.com/davidhalter/jedi) is asked for every reference
-to it anywhere in the repo, and the symbols those references sit in are its dependents.
+to it anywhere in the repo and the symbols those references sit in are its dependents.
 Atlas' direct dependents are compared with that list. This is done for all 404
 functions, methods and classes in httpx (2,520 dependents) and a random 400 from Django
 (1,866 dependents). Test code and dunder methods are not used as targets.
@@ -132,7 +132,7 @@ What this says:
   method. Adding them is worth far more than either kind of type inference. httpx gains
   more because it is fully annotated and every annotation is a reference.
 - **`high` + `medium` is the setting to trust**: nearly everything it reports is
-  confirmed, and it finds 92 to 94% of what jedi finds. It is the default for `impact`.
+  confirmed and it finds 92 to 94% of what jedi finds. It is the default for `impact`.
 - **Name-only matches buy one to three points of recall and cost precision**, on Django
   especially, where one popular method name can add dozens of wrong callers.
 - **Methods are where it is weakest** (recall 0.88 and 0.90, against 0.93 to 1.00 for
@@ -144,12 +144,12 @@ Django were correct, typically `Book.objects.aggregate(...)`, which jedi cannot 
 through Django's manager. All 12 wrong ones were `low` confidence.
 
 Two things about jedi nearly spoiled the measurement and are worth knowing if you use it
-this way. It stops after parsing 30 files that contain a name, so references to anything
-popular were silently cut short, and Django precision looked like 0.55. With that
+this way. It stops after parsing 30 files that contain a name so references to anything
+popular were silently cut short and Django precision looked like 0.55. With that
 lifted, the parser underneath started dropping files from its cache after 600, which
 makes jedi fail outright on widely used names. That lost a third of the Django sample,
-the popular third, and what was left looked like 0.96 precision and 0.99 recall. Both
-limits are lifted in `atlas eval impact-gold`, and skipped symbols are now reported
+the popular third and what was left looked like 0.96 precision and 0.99 recall. Both
+limits are lifted in `atlas eval impact-gold` and skipped symbols are now reported
 instead of dropped.
 
 ```bash
@@ -161,7 +161,7 @@ uv run atlas eval impact benchmarks/django-5.1
 
 The same measurement on [Hono](https://github.com/honojs/hono) 4.6.14, with the TypeScript
 language service in place of jedi. That is the compiler itself, the engine behind an
-editor's "find all references", and it has full type information. All 1,275 functions,
+editor's "find all references" and it has full type information. All 1,275 functions,
 methods, classes, interfaces, type aliases and enums outside test files are targets,
 with 4,894 dependents between them.
 
@@ -183,14 +183,14 @@ with 4,894 dependents between them.
 What this says:
 
 - **What it reports is right.** Precision is 0.99 against the compiler's own reference
-  finder, so a dependent Atlas lists and the compiler does not is very likely wrong, which could
+  finder so a dependent Atlas lists and the compiler does not is very likely wrong, which could
   not be said of jedi. The wrong ones are mostly `low` edges, a method name matched with no receiver
-  type. One caveat: the language service ran without Hono's npm dependencies installed,
+  type. One caveat: the language service ran without Hono's npm dependencies installed
   so a value typed by an outside package is as unknown to it as it is to Atlas.
 - **Everything with a name you import is found.** Functions, classes, interfaces, types
   and enums are at 0.99 recall. Imports, re-exports through barrel files, type
-  annotations and JSX are all a matter of following names, and that works.
-- **Methods are found less than half the time, and this is the real limit.** Of 1,124
+  annotations and JSX are all a matter of following names and that works.
+- **Methods are found less than half the time and this is the real limit.** Of 1,124
   method dependents, 637 are missed. Half of those are on three classes: `Context`,
   `HonoRequest` and `ClientResponse`. The code looks like this:
 
@@ -199,19 +199,19 @@ What this says:
   ```
 
   Nothing says what `c` is. The compiler works it out from the type of `app.get`'s second
-  parameter, through several type aliases. Atlas reads annotations and does not infer, so
-  `c.json` has no receiver type, and `json` is too common a name to guess from. Where a
+  parameter, through several type aliases. Atlas reads annotations and does not infer so
+  `c.json` has no receiver type and `json` is too common a name to guess from. Where a
   method is called on `this`, on a typed parameter or on something just constructed, it
   is found. For comparison, method recall on the two Python repositories is 0.88 and 0.90.
 - **Two decisions moved the numbers.** Linking an interface method with its
   implementations finds callers that only ever name the interface. And a call like
   `app.get(...)`, where `get` is a property typed as an interface with call signatures,
   was first counted as a call to that interface. The compiler says it is a use of the
-  property, so those edges were dropped. Together the two took overall precision from
+  property so those edges were dropped. Together the two took overall precision from
   0.96 to 0.99 and method recall from 0.34 to 0.43. I did not measure them apart.
 
 Closing the method gap means inferring a callback parameter's type from the function it
-is passed to. That is the first piece of a type checker, and it is not built.
+is passed to. That is the first piece of a type checker and it is not built.
 
 ```bash
 (cd benchmarks/tools/ts-references && npm ci)   # once, for rebuilding the gold file
@@ -222,7 +222,7 @@ uv run atlas eval impact benchmarks/hono
 
 Three sets of questions go through `atlas ask` end to end with Claude Opus 5.5: the 126
 curated questions, 20 dependency questions made from the impact gold ("What depends on
-`X`?"), and 40 questions about things Django does not have (GraphQL, JWT, a task queue,
+`X`?") and 40 questions about things Django does not have (GraphQL, JWT, a task queue,
 soft delete, ...), about half of them close to something it does have. The prompt was
 written and changed once using the dev half only. These are the numbers for the test
 half, which it had not been run on before:
@@ -248,7 +248,7 @@ excerpts" on both halves: whenever the search brought the gold function back, th
 cited it. The other 13 questions are the interesting ones, because the model is holding
 ten excerpts of related code and a question it probably knows the answer to from
 training. In 3 it gave no answer. In 10 it answered the part the excerpts did cover and
-said what was missing ("the body of `get_available_name` is not shown, so the excerpts
+said what was missing ("the body of `get_available_name` is not shown so the excerpts
 don't confirm that it uses `get_alternative_name`"). In none did it answer as if nothing
 was missing. The dev half split 5, 8 and 0.
 
@@ -260,12 +260,12 @@ by design: its threshold is the highest that turned away no answerable dev quest
 **What the checker caught.** Very little, with this model. Of 919 citations in first
 drafts over both halves, one pointed at a line that had not been shown. The name check
 did more: about one answer in six went back for a second try because a statement named
-something its cited lines did not contain, and every one came back clean. Mostly the fix
+something its cited lines did not contain and every one came back clean. Mostly the fix
 was to cite the extra line, sometimes to drop the name. A few flags were for sentences
-like "registered without `wrap`", where the name is absent on purpose; those cost a
+like "registered without `wrap`", where the name is absent on purpose. Those cost a
 second call and nothing else.
 
-**Smaller models.** I expected the checker to earn its keep on cheaper models, so the
+**Smaller models.** I expected the checker to earn its keep on cheaper models so the
 test half was run again with Sonnet 5.5 and Haiku 5.5. Same prompt, same excerpts.
 
 | test half | Opus 5.5 | Sonnet 5.5 | Haiku 5.5 |
@@ -282,14 +282,14 @@ test half was run again with Sonnet 5.5 and Haiku 5.5. Same prompt, same excerpt
 | cost of the 88 questions | $3.58 | $2.06 | $0.11 |
 
 The expectation was half right. No model, not even the smallest, cited a line it had
-not been shown: numbered lines in the prompt seem to be enough for that, and that part
+not been shown: numbered lines in the prompt seem to be enough for that and that part
 of the checker is a guarantee that never had to act. The name check is the part that
 works harder as the model gets cheaper, about twice as often on Sonnet and Haiku as on
 Opus. Sonnet is close to Opus on everything measured here for a bit over half the
-price. Haiku costs a thirtieth, says less, is looser about it, and answered one
+price. Haiku costs a thirtieth, says less, is looser about it and answered one
 question it should have declined: asked about CORS it described the generic `OPTIONS`
 handler, while saying in the same breath that this is not CORS handling. One caveat on
-the judge row: the judge is Sonnet 5.5, so the middle column is a model grading itself.
+the judge row: the judge is Sonnet 5.5 so the middle column is a model grading itself.
 
 One statement in each of the two smaller runs was shown with a warning for naming
 `__iexact`. That was the checker's mistake: the code says `"%s__iexact" % field` and the
@@ -299,7 +299,7 @@ checker read `s__iexact` as the name. It is fixed and has a test.
 time: the answer names the method it was not shown. So a step was added after the first
 draft. If its note on what is missing names code the index has, that code is fetched by
 name and the question is asked again over the larger set
-([design.md](design.md#how-an-answer-is-produced), step 5). The first prompt is unchanged,
+([design.md](design.md#how-an-answer-is-produced), step 5). The first prompt is unchanged
 so the tables above are what the first call still produces.
 
 It was built and adjusted on the dev half with Haiku 5.5, the cheapest model and the one
@@ -328,8 +328,8 @@ which is the same pipeline without the step:
 | calls to the model, cost | 94, $1.90 | 119, $2.53 |
 | one curated question | $0.027, 7.1 s | $0.036, 8.9 s |
 
-Eight questions gained the right code, all eight through the fetch, and all eight answers
-cite it. Two things in the table are not the fetch's doing, and I checked each because
+Eight questions gained the right code, all eight through the fetch and all eight answers
+cite it. Two things in the table are not the fetch's doing and I checked each because
 they are the kind of thing it could have caused:
 
 - The search column went from 51 to 50. One question
@@ -345,11 +345,11 @@ they are the kind of thing it could have caused:
   over both halves and both models, all 8 were still declined.
 
 What it costs is a third more calls. The step fires whenever the note names something
-that can be looked up, and in about half of those the search had already found the right
+that can be looked up and in about half of those the search had already found the right
 code and the note was about something to the side of the question (13 of 22 on dev, 18
 of 27 on test). Those are a second call that changes little.
 
-Two changes followed these runs: the gate fix above, and fetching the two best-ranked
+Two changes followed these runs: the gate fix above and fetching the two best-ranked
 members of a class the note names ([failures.md](failures.md#what-the-fetch-does-not-reach)).
 The dev half was asked again with Haiku 5.5 as a check that neither broke anything. The
 saved Haiku dev run is this one:
@@ -365,13 +365,13 @@ saved Haiku dev run is this one:
 | calls to the model, cost | 119, $0.14 | 125, $0.14 |
 
 One more question reached the model through the search, which is the gate no longer
-turning it away, and one more through the fetch. Two questions is within what the same
-model gives from one run to the next, so this shows no harm and not a measured gain. The
-test half was not asked again: the members idea came from reading its misses, so a
+turning it away and one more through the fetch. Two questions is within what the same
+model gives from one run to the next so this shows no harm and not a measured gain. The
+test half was not asked again: the members idea came from reading its misses so a
 number from it would not be a clean one.
 
 What is not measured: Opus 5.5 with the step, which would have taken the spending past
-its limit; the dependency questions, which do not use it; and how well the new statements
+its limit. The dependency questions, which do not use it. And how well the new statements
 are backed by their lines, since the judge was not run again.
 
 ```bash
@@ -379,15 +379,15 @@ uv run atlas eval answers benchmarks/django-5.1 --split test --model claude-sonn
 uv run atlas eval answers-report benchmarks/django-5.1 --split test --model claude-sonnet-5-5 --no-fetch   # the run before, free
 ```
 
-**Do the lines say what the statement says?** The checker cannot tell, so a second model
+**Do the lines say what the statement says?** The checker cannot tell so a second model
 (Sonnet 5.5) reads each statement next to only the lines it cites and answers yes, partly
 or no. This is where reading the failures paid off. On the first dev run 65% of
 statements came back "yes" and 34% "partly". The "partly" reasons fell into three groups:
 a range too tight to include the `if` or `return` the statement mentions, a statement
-saying what a function does when only a call to it was shown, and dependency answers
+saying what a function does when only a call to it was shown and dependency answers
 restating counts ("six direct dependents") that come from the graph and cannot be read
 off any line. The prompt was changed for all three: cite every line the statement rests
-on, say that a function is called and not what it does inside, and leave the counting to
+on, say that a function is called and not what it does inside and leave the counting to
 the graph. On the same dev questions:
 
 | dev half | before | after |
@@ -399,13 +399,13 @@ the graph. On the same dev questions:
 
 A model grading a model needs checking too. Reading 24 of the test verdicts (14 "partly",
 10 "yes") against the code: the 10 "yes" were right. In all 14 "partly" the judge's
-reason was accurate, and none of the statements was wrong about the code. What was
+reason was accurate and none of the statements was wrong about the code. What was
 missing was context outside the cited lines: which function the lines belong to, the
 loop around them, the other half of a comparison. Two were also loosely worded (a
 condition left out, "positionally" where the code says "by reference"). The two "no"
 verdicts on the dev half were both the judge misreading: one tripped on "this reverses
 ...", the other claimed `TemplateView` does not inherit from `View`. So "partly" is
-mostly a measure of how tight the citations are, and 81% is a floor on how often a
+mostly a measure of how tight the citations are and 81% is a floor on how often a
 reader who opens only the cited lines sees everything the statement says.
 
 ```bash
@@ -416,7 +416,7 @@ uv run atlas eval answers-report benchmarks/django-5.1 --split test     # free
 
 `eval answers` says what the run will cost and asks before starting, saves after every
 answer and picks up where it stopped. Everything in this section (both halves, the dev
-re-run, three models and the judging) came to about $18, and the three runs for the fetch
+re-run, three models and the judging) came to about $18 and the three runs for the fetch
 step to $2.77 more. Every answer, every draft and every verdict with its reason is in
 [benchmarks/django-5.1/results/answers](../benchmarks/django-5.1/results/answers).
 
@@ -426,7 +426,7 @@ The plan was to widen search results along the graph: add the callers and callee
 the top hits. On the dev questions it moved one or two more answers into the top 10 and
 pushed the best answer down the list. Curated questions came out about even, commit
 questions clearly worse (mrr 0.47 to 0.42 in the best setting, 0.28 in the worst).
-Neighbours of a good hit are related code, and related code is exactly what crowds out
+Neighbours of a good hit are related code and related code is exactly what crowds out
 the right answer. It is not in the retriever.
 
 ## Running it
@@ -449,49 +449,49 @@ retriever beats another.
 ## Limits
 
 - **The test-weighting gain is flattered by this benchmark.** No gold answer is in a test
-  file: the curated questions ask about implementation, and the commits track excludes
-  test files when it picks gold functions. So pushing tests down can only help here, and
+  file: the curated questions ask about implementation and the commits track excludes
+  test files when it picks gold functions. So pushing tests down can only help here and
   the benchmark cannot show what it costs when the thing you want is a test. The `-all`
   rows are the numbers without it.
-- One embedding model. A larger or code-specific one would probably do better; the small
+- One embedding model. A larger or code-specific one would probably do better. The small
   one was chosen because it embeds 44,000 chunks in ten minutes on a laptop.
-- The dev and test halves have 62 to 93 questions each, so the intervals are wide.
+- The dev and test halves have 62 to 93 questions each so the intervals are wide.
   Settings like the fusion constant were left at their usual values because the dev half
   could not tell the alternatives apart.
-- One codebase. Django is large and well documented; numbers will differ elsewhere.
+- One codebase. Django is large and well documented. Numbers will differ elsewhere.
 - **TypeScript has graph numbers only.** There is no question benchmark for a TypeScript
-  repository, so retrieval and answer quality on TypeScript are not measured. One question
+  repository so retrieval and answer quality on TypeScript are not measured. One question
   about Hono was asked by hand and came back with eight citations that all checked out,
   which shows the path works and nothing more.
-- **TypeScript method calls on inferred types are missed** (see [TypeScript](#typescript)), so `impact` on a
+- **TypeScript method calls on inferred types are missed** (see [TypeScript](#typescript)) so `impact` on a
   method of a class that mostly arrives as a callback argument will list too few
   dependents. Its precision is not affected.
 - Things in TypeScript that are not modelled: plain JavaScript files, methods on object
   literals (`export const api = { get() {} }`), namespaces (read as if the wrapper were
-  not there), declaration merging, and `tsconfig` `extends` that points into a package.
+  not there), declaration merging and `tsconfig` `extends` that points into a package.
 - Commit subjects name the thing they fix more often than a newcomer would (37% of the
   words in the gold names appear in the question, against 28% for curated, counting
   inflected forms like "settings" for `setting`).
 - A commit's gold answer is every function it touched, including the odd incidental one.
-  That lowers scores for everything equally, so comparisons still hold.
+  That lowers scores for everything equally so comparisons still hold.
 
 Limits of the answer numbers in particular:
 
 - **Django is in the model's training data.** The check makes sure every statement is
-  tied to lines the model was shown, and the judge found none that the lines did not
-  back at all, but the model still knows where things are. It shows in the "not covered"
+  tied to lines the model was shown and the judge found none that the lines did not
+  back at all but the model still knows where things are. It shows in the "not covered"
   notes, which often name the function the search missed. Those notes are not checked
   against anything. A private codebase would be the real test.
 - **The fetch step leans on that.** It works when the note names the missing code. On
   Django a model can name a function it has never been shown, because it remembers the
   project. On code it has not seen it can only name what the excerpts mention, such as a
-  function one of them calls, so the gain there is probably smaller. It was measured with
+  function one of them calls so the gain there is probably smaller. It was measured with
   Sonnet 5.5 on the test half and Haiku 5.5 on the dev half, not with Opus 5.5.
 - **"Cites the right code" is about location.** It says the answer points at the gold
   function, not that the explanation of it is correct. The judge covers part of that
   gap and is itself a model.
 - **The judge only sees cited lines.** It cannot tell a statement that is wrong from one
-  that is true but under-cited, which is why "partly" needed reading by hand, and the
+  that is true but under-cited, which is why "partly" needed reading by hand and the
   hand reading was 24 verdicts.
 - **Small sets.** 17 unanswerable and 7 dependency questions on the test half. Dependency
   answers have no gold of their own: the dependents are scored in the graph section, the
@@ -499,5 +499,5 @@ Limits of the answer numbers in particular:
 - **One retrieval pass.** In 8 of the 13 test questions the search missed, the note said
   the body of a method was not shown: the search had found the class or a caller. Letting
   the model ask for the lines it names would be the next thing to try. It is not built.
-- **One judge.** All three models were graded by Sonnet 5.5, and only the Opus verdicts
+- **One judge.** All three models were graded by Sonnet 5.5 and only the Opus verdicts
   were read by hand.

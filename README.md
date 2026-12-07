@@ -1,15 +1,15 @@
 # Atlas
 
 Atlas indexes a git repository and helps you find your way around code you didn't write.
-It reads Python and TypeScript, and is built to answer two kinds of questions:
+It reads Python and TypeScript and is built to answer two kinds of questions:
 
 1. **Where / how is X done?** e.g. "What stops a password reset link from being used twice?"
 2. **What depends on this?** e.g. "What breaks if I change `parse_config`?"
 
-Answers point at exact `file:line` ranges, and every citation is checked against the
+Answers point at exact `file:line` ranges and every citation is checked against the
 indexed source by a program, not a model, before it is shown.
 
-![An answer in the web UI: the checks it went through, statements with citations, and the cited lines open on the right](docs/images/ui-answer.png)
+![An answer in the web UI: the checks it went through, statements with citations and the cited lines open on the right](docs/images/ui-answer.png)
 
 That question shares no word with `_make_hash_value`, the function that answers it. The
 panel on the right is the text the citation was checked against.
@@ -44,15 +44,15 @@ Three things in those numbers that I did not expect:
 
 - **The answer step never does better than the search under it.** "Cites the right code"
   and "the right code was retrieved" are the same number on both halves of the benchmark.
-  Better prompting would not move it. Better retrieval would, and the cheapest kind is to
+  Better prompting would not move it. Better retrieval would and the cheapest kind is to
   listen to the answer: when it says which method it was not shown, fetching that method
   and asking again recovered 8 of the 13 questions the search had missed.
 - **Models almost never cite a line they were not shown.** None of 1,233 first-draft
-  citations on the test half did, across three models down to the cheapest, and 1 of 919
+  citations on the test half did, across three models down to the cheapest and 1 of 919
   did for Opus over both halves. The check that earns its keep is the other one: about one answer in six names something its cited lines do not contain and is
   sent back.
 - **TypeScript methods are found 43% of the time**, against 99% for everything else in
-  the same repository. `(c) => c.json(...)` has no type written on it, and Atlas does not
+  the same repository. `(c) => c.json(...)` has no type written on it and Atlas does not
   infer types.
 
 What goes wrong, with the actual questions, is in [docs/failures.md](docs/failures.md).
@@ -73,19 +73,19 @@ question -> hybrid retrieval -> excerpts -> Claude -> citation check -> answer
   worked out from annotations, constructions and return types, without running anything.
   One resolver serves both languages.
 - **Retrieval.** BM25 written as a Postgres query over code-aware terms, vector search
-  with pgvector over symbol-level chunks, and reciprocal rank fusion of the two.
+  with pgvector over symbol-level chunks and reciprocal rank fusion of the two.
   Incremental: an edit re-embeds the chunks that changed.
 - **Answers.** Claude returns structured statements with line citations. A deterministic
   checker verifies every citation and every name against the repository, sends the draft
-  back once if something fails, and drops what still fails. Questions with nothing close
+  back once if something fails and drops what still fails. Questions with nothing close
   in the index are turned away before any model call.
 - **Dependents.** Read from the graph, never from the model. Each one carries the
   confidence of the weakest edge on its path.
 - **Evaluation.** 309 retrieval questions with a dev half and a held-out test half,
   paired bootstrap comparisons, 40 questions about things that are not there, a second
-  model as judge with its verdicts read by hand, and graph precision and recall against
+  model as judge with its verdicts read by hand and graph precision and recall against
   jedi and the TypeScript compiler.
-- **Serving.** A FastAPI server with a streamed answer endpoint, and a React UI over it.
+- **Serving.** A FastAPI server with a streamed answer endpoint and a React UI over it.
 
 Why each of these is the way it is: [docs/design.md](docs/design.md).
 
@@ -144,7 +144,7 @@ uv run atlas serve                       # http://127.0.0.1:8000
 ```
 
 The page can also add repositories itself: the **+** next to the repository menu takes a
-folder on your machine or a git URL, and indexes and embeds it in the background.
+folder on your machine or a git URL and indexes and embeds it in the background.
 
 ## Indexing a repository
 
@@ -163,9 +163,9 @@ django: indexed in 37.3s
   call sites  166756: 78496 linked to code in this repo, 61908 external, 21203 ambiguous, 5149 unresolved
 ```
 
-Files come from `git ls-files`, so anything in `.gitignore` is skipped. Running it again
+Files come from `git ls-files` so anything in `.gitignore` is skipped. Running it again
 only re-parses files whose content hash changed (about a second on Django when nothing
-did). Chunks whose text comes out the same keep their embeddings, so editing one function
+did). Chunks whose text comes out the same keep their embeddings so editing one function
 in a large file means re-embedding one chunk.
 
 TypeScript needs nothing extra. `.ts`, `.tsx`, `.mts` and `.cts` files are picked up, in a
@@ -235,7 +235,7 @@ answer honest:
 - Every dependent carries the confidence of the **weakest edge on its path**. One guess
   anywhere in a chain makes the whole chain a guess. `--confidence` sets the weakest
   link to accept (the default leaves out name-only matches).
-- A class stands for its methods, and callers of a class count as dependents of its
+- A class stands for its methods and callers of a class count as dependents of its
   `__init__`, since nobody calls `__init__` by name.
 - A property's getter and setter are one thing. So are other names defined twice in
   one place.
@@ -247,7 +247,7 @@ answer honest:
 ## Searching
 
 ```console
-$ uv run atlas embed          # once per repo, and after changes. about 10 minutes for Django
+$ uv run atlas embed          # once per repo and after changes. about 10 minutes for Django
 $ uv run atlas search "what stops a password reset link from being used twice"
 method   django.contrib.auth.forms.PasswordResetForm.save  django/contrib/auth/forms.py:419-462
 class    django.contrib.auth.tokens.PasswordResetTokenGenerator  django/contrib/auth/tokens.py:8-129
@@ -256,10 +256,10 @@ method   django.contrib.auth.tokens.PasswordResetTokenGenerator._make_hash_value
 ```
 
 The answer there is the third result: `_make_hash_value` mixes the current password hash
-into the token, so the token dies when the password changes. Nothing in the question
+into the token so the token dies when the password changes. Nothing in the question
 shares a word with that function's name.
 
-Three retrievers: `keyword`, `vector` and `hybrid` (the default). How each works, and why
+Three retrievers: `keyword`, `vector` and `hybrid` (the default). How each works and why
 matches in test files get half weight, is in
 [docs/design.md](docs/design.md#how-search-works).
 
@@ -295,10 +295,10 @@ Between the question and that output: route (search or graph), retrieve ten exce
 with real line numbers, turn the question away if nothing is close, have Claude write
 structured statements with citations, fetch the code it says it was not shown and ask
 once more, check every citation and name without a model, send it back once if anything
-failed, and drop what still fails. The steps in full are
+failed and drop what still fails. The steps in full are
 in [docs/design.md](docs/design.md#how-an-answer-is-produced).
 
-What the check proves is narrow: a citation points at real lines the model saw, and the
+What the check proves is narrow: a citation points at real lines the model saw and the
 names in the statement are in those lines. It does not prove the statement describes the
 lines correctly. That is measured separately, in
 [docs/evaluation.md](docs/evaluation.md#answers).
@@ -321,7 +321,7 @@ uv run atlas serve          # http://127.0.0.1:8000, interactive docs at /docs
 | `POST /repos/{repo}/ask/stream` | the same answer, as server-sent events |
 | `POST /repos` | add a repo: `{"path": ...}` or `{"url": ...}`, with `name` and `embed`. Returns a job |
 | `POST /repos/{repo}/refresh` | index it again, pulling the latest commit first if Atlas cloned it |
-| `DELETE /repos/{repo}` | drop it from the index, and delete the folder if Atlas cloned it |
+| `DELETE /repos/{repo}` | drop it from the index and delete the folder if Atlas cloned it |
 | `GET /jobs`, `GET /jobs/{id}` | how far adding or refreshing has got |
 | `DELETE /jobs/{id}` | stop a job |
 
@@ -344,17 +344,17 @@ its cited lines did not contain and went back once.
 
 The stream does not send the model's words as they are written, because that would show
 text nobody has checked and then take some of it back. It sends what is known at each
-moment, and the retrieved code is on screen in under half a second.
-[More on that](docs/design.md#what-the-stream-sends), and on errors, disconnects and CORS.
+moment and the retrieved code is on screen in under half a second.
+[More on that](docs/design.md#what-the-stream-sends) and on errors, disconnects and CORS.
 
-There is no login and no rate limit, and every `ask` costs a few cents. The server binds
+There is no login and no rate limit and every `ask` costs a few cents. The server binds
 to 127.0.0.1 by default. Leave it there.
 
-Adding, refreshing and removing repos reads folders and runs git, so those routes only
+Adding, refreshing and removing repos reads folders and runs git so those routes only
 answer requests from this machine: the caller must be on a loopback address, the page
-must have been loaded from `localhost` or `127.0.0.1`, and a POST must be JSON. That keeps
+must have been loaded from `localhost` or `127.0.0.1` and a POST must be JSON. That keeps
 other sites open in the same browser out. `ATLAS_MANAGE_REPOS=false` turns them off.
-A URL must be `https://` or ssh; git's other address types are refused.
+A URL must be `https://` or ssh. Git's other address types are refused.
 
 ## Web UI
 
@@ -367,22 +367,22 @@ uv run atlas serve          # the UI is at http://127.0.0.1:8000
 
 The **+** next to the repository menu opens a sheet for managing repositories:
 
-- **Add** a folder on this machine by its full path, or a git URL. A URL is cloned, latest
-  commit only, into `.atlas/repos`; a private one works if your git login already reaches
-  it. Indexing takes seconds; building vectors takes about a minute per 4,000 functions,
-  and can be left out for keyword search only. Progress shows as it goes, and Stop works
+- **Add** a folder on this machine by its full path or a git URL. A URL is cloned, latest
+  commit only, into `.atlas/repos`. A private one works if your git login already reaches
+  it. Indexing takes seconds. Building vectors takes about a minute per 4,000 functions
+  and can be left out for keyword search only. Progress shows as it goes and Stop works
   at any point. None of it calls the Claude API.
 - **Refresh** indexes a repo again. For one Atlas cloned, it pulls the latest commit first.
-- **Remove** drops a repo from the index after asking. A folder Atlas cloned is deleted;
-  any other folder, including one you cloned into `.atlas/repos` by hand, is left alone.
+- **Remove** drops a repo from the index after asking. A folder Atlas cloned is deleted.
+  Any other folder, including one you cloned into `.atlas/repos` by hand, is left alone.
 
-One job runs at a time. A repo counts as embedded only once every function has a vector,
+One job runs at a time. A repo counts as embedded only once every function has a vector
 so it uses keyword search until then.
 
 Three tabs:
 
 - **Ask** sends a question to `/ask/stream` and shows each stage as it arrives: how the
-  question was read, how much code was found, the model writing, and how the check went,
+  question was read, how much code was found, the model writing and how the check went,
   including a failed first draft. Then the statements that passed, each with its
   citations. A statement the checker was unsure about is marked, with the names that are
   not in its cited lines underlined.
@@ -391,30 +391,30 @@ Three tabs:
   that fits several symbols lists them to pick from.
 
 Every `file:line` anywhere in the page opens those lines in a panel on the right, read
-from the index through `/source`, so what you see is the text the citation was checked
+from the index through `/source` so what you see is the text the citation was checked
 against. Clicking through the citations is the point of the page: the answer is only as
-good as the lines under it, and they are one click away. The panel colours Python and
-TypeScript, and Escape closes it.
+good as the lines under it and they are one click away. The panel colours Python and
+TypeScript and Escape closes it.
 
-While a question is out, Ask becomes **Stop**. Stopping closes the stream, and the server
+While a question is out, Ask becomes **Stop**. Stopping closes the stream and the server
 makes no model call after the one already under way, which is still billed. An answer
-copies as plain text with its citations, and the panel copies its `path:lines`. The tabs
+copies as plain text with its citations and the panel copies its `path:lines`. The tabs
 take the arrow keys. The page follows the system's light or dark setting.
 
 To work on the UI, run the two servers side by side. The Vite dev server passes API
-calls on to `atlas serve`, so there is no CORS to set up:
+calls on to `atlas serve` so there is no CORS to set up:
 
 ```bash
 uv run atlas serve          # terminal 1
 cd web && npm run dev       # terminal 2, http://localhost:5173
-npm test                    # in web/: the stream reader, and the page against a fake server
+npm test                    # in web/: the stream reader and the page against a fake server
 ```
 
 Every answer is kept in the browser's local storage, newest first, up to 100 across
-repositories. A reload comes back to the last one, and **Earlier questions** opens any of
+repositories. A reload comes back to the last one and **Earlier questions** opens any of
 them again without asking. Asking the same question again replaces the kept answer. If
 the repository has been indexed again since, the answer says its cited lines may have
-moved. Nothing is stored on the server, so another browser starts empty, and a question
+moved. Nothing is stored on the server so another browser starts empty and a question
 still running when the page reloads is lost, though the call already made is billed.
 
 A question about something the repository does not have is turned away before any model
@@ -428,14 +428,14 @@ The ones that matter most. The rest are in
 [docs/evaluation.md](docs/evaluation.md#limits).
 
 - **Django is in the model's training data.** The checks tie every statement to lines the
-  model was shown, but the model still knows where things are. A private codebase would
+  model was shown but the model still knows where things are. A private codebase would
   be the real test and has not been run.
 - **One follow-up fetch, by name.** When search brings back a caller and not the function
   itself, the answer says so and the function is fetched. That works when the answer
-  names it, or names its class, whose two top-ranked methods then come along. When it
+  names it or names its class, whose two top-ranked methods then come along. When it
   names nothing, the answer still stops there. Measured with Sonnet 5.5 and Haiku 5.5,
-  not with Opus 5.5, and the class part only on Haiku's dev half.
-- **TypeScript method calls on inferred types are missed**, so `impact` on a method that
+  not with Opus 5.5 and the class part only on Haiku's dev half.
+- **TypeScript method calls on inferred types are missed** so `impact` on a method that
   mostly arrives as a callback argument lists too few dependents. Plain JavaScript is not
   indexed at all.
 - **TypeScript has graph numbers only.** There is no question benchmark for a TypeScript
@@ -491,7 +491,7 @@ src/atlas/
     metrics.py        hit@k, mrr, bootstrap intervals
     runner.py         run a retriever, score it, save the run
     mine.py           questions from fix commits
-    impact.py         dependents according to jedi or the TypeScript compiler, and scoring
+    impact.py         dependents according to jedi or the TypeScript compiler and scoring
     answers.py        asking the benchmark's questions for real and scoring the answers
     judge.py          a second model reads each statement against its cited lines
   db/
@@ -510,8 +510,8 @@ benchmarks/
   hono/               impact gold for TypeScript
   tools/ts-references the script that asks the TypeScript language service
 docs/
-  design.md           how search, answers and the graph work, and why
-  evaluation.md       every measurement, and its limits
+  design.md           how search, answers and the graph work and why
+  evaluation.md       every measurement and its limits
   failures.md         the misses, with the questions behind them
 tests/
 ```
