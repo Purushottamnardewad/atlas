@@ -12,6 +12,7 @@ export default defineConfig({
     proxy: {
       "/repos": api,
       "/health": api,
+      "/jobs": api,
     },
   },
   test: {

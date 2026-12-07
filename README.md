@@ -143,6 +143,9 @@ cd web && npm ci && npm run build && cd ..
 uv run atlas serve                       # http://127.0.0.1:8000
 ```
 
+The page can also add repositories itself: the **+** next to the repository menu takes a
+folder on your machine or a git URL, and indexes and embeds it in the background.
+
 ## Indexing a repository
 
 ```console
@@ -316,6 +319,11 @@ uv run atlas serve          # http://127.0.0.1:8000, interactive docs at /docs
 | `GET /repos/{repo}/source?path=...&start=&end=` | lines of a file, as indexed |
 | `POST /repos/{repo}/ask` | a checked answer, as JSON |
 | `POST /repos/{repo}/ask/stream` | the same answer, as server-sent events |
+| `POST /repos` | add a repo: `{"path": ...}` or `{"url": ...}`, with `name` and `embed`. Returns a job |
+| `POST /repos/{repo}/refresh` | index it again, pulling the latest commit first if Atlas cloned it |
+| `DELETE /repos/{repo}` | drop it from the index, and delete the folder if Atlas cloned it |
+| `GET /jobs`, `GET /jobs/{id}` | how far adding or refreshing has got |
+| `DELETE /jobs/{id}` | stop a job |
 
 ```console
 $ curl -sN localhost:8000/repos/django/ask/stream -H 'content-type: application/json' \
@@ -342,6 +350,12 @@ moment, and the retrieved code is on screen in under half a second.
 There is no login and no rate limit, and every `ask` costs a few cents. The server binds
 to 127.0.0.1 by default. Leave it there.
 
+Adding, refreshing and removing repos reads folders and runs git, so those routes only
+answer requests from this machine: the caller must be on a loopback address, the page
+must have been loaded from `localhost` or `127.0.0.1`, and a POST must be JSON. That keeps
+other sites open in the same browser out. `ATLAS_MANAGE_REPOS=false` turns them off.
+A URL must be `https://` or ssh; git's other address types are refused.
+
 ## Web UI
 
 A small React app over the API, in `web/`. Build it once and `atlas serve` serves it:
@@ -350,6 +364,20 @@ A small React app over the API, in `web/`. Build it once and `atlas serve` serve
 cd web && npm ci && npm run build && cd ..
 uv run atlas serve          # the UI is at http://127.0.0.1:8000
 ```
+
+The **+** next to the repository menu opens a sheet for managing repositories:
+
+- **Add** a folder on this machine by its full path, or a git URL. A URL is cloned, latest
+  commit only, into `.atlas/repos`; a private one works if your git login already reaches
+  it. Indexing takes seconds; building vectors takes about a minute per 4,000 functions,
+  and can be left out for keyword search only. Progress shows as it goes, and Stop works
+  at any point. None of it calls the Claude API.
+- **Refresh** indexes a repo again. For one Atlas cloned, it pulls the latest commit first.
+- **Remove** drops a repo from the index after asking. A folder Atlas cloned is deleted;
+  any other folder, including one you cloned into `.atlas/repos` by hand, is left alone.
+
+One job runs at a time. A repo counts as embedded only once every function has a vector,
+so it uses keyword search until then.
 
 Three tabs:
 
@@ -456,6 +484,7 @@ src/atlas/
     pipeline.py       route, retrieve, gate, write, fetch, check, repair, settle
   api/
     app.py            FastAPI routes, the event stream
+    manage.py         adding, refreshing and removing repos, as background jobs
     schemas.py        what the API returns
   eval/
     benchmark.py      loading questions, resolving gold answers
@@ -474,7 +503,7 @@ web/
   src/askState.ts     where an answer has got to
   src/history.ts      answers kept in the browser across reloads
   src/highlight.ts    colours for Python and TypeScript in the source panel
-  src/components/     the three tabs, the answer, the source panel
+  src/components/     the three tabs, the answer, the source panel, the repositories sheet
 benchmarks/
   django-5.1/         questions, gold answers, saved runs, impact gold
   httpx/              impact gold

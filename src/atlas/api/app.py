@@ -7,6 +7,7 @@ the server start, and search by keyword, without either.
 """
 
 import asyncio
+import ipaddress
 import json
 import queue
 import threading
@@ -16,7 +17,7 @@ from contextlib import asynccontextmanager, suppress
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool, PoolTimeout
 
@@ -26,6 +27,7 @@ from atlas.answer.model import Answer
 from atlas.answer.pipeline import CHECKED, FETCHED, RETRIEVED, ROUTED, WRITING, build_answerer
 from atlas.answer.verify import clean_path, has_problems, known_files
 from atlas.api import schemas as out
+from atlas.api.manage import Busy, Invalid, Manager
 from atlas.config import Settings, get_settings
 from atlas.embedding import Embedder, EmbedderError, get_embedder
 from atlas.embedding.shared import SharedEmbedder
@@ -74,6 +76,7 @@ def create_app(
         )
 
     embedder = SharedEmbedder(make_embedder or default_embedder)
+    manager_ready: list[Manager] = []
     build_generator = make_generator or default_generator
     generators: dict[str, Generator] = {}
     generators_lock = threading.Lock()
@@ -112,7 +115,7 @@ def create_app(
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_origins,
-            allow_methods=["GET", "POST"],
+            allow_methods=["GET", "POST", "DELETE"],
             allow_headers=["*"],
         )
 
@@ -127,6 +130,33 @@ def create_app(
             return queries.get_repo(conn, name)
         except LookupError as exc:
             raise NoSuchRepo(str(exc)) from exc
+
+    def manager() -> Manager:
+        if not manager_ready:
+            manager_ready.append(Manager(pool, embedder.get, settings.clone_dir))
+        return manager_ready[0]
+
+    def from_this_machine(request: Request) -> None:
+        """Changing which repos are indexed reads folders and runs git, so only
+        a person at this machine may do it.
+
+        The caller must be on a loopback address and the page must have been
+        loaded from a local name, which stops another site the browser has open
+        reaching in, by DNS rebinding among other ways. A POST must be JSON,
+        which a plain form on another site cannot send without CORS allowing it.
+        """
+        if not settings.manage_repos:
+            raise HTTPException(403, "adding and removing repositories is switched off here")
+        try:
+            caller = ipaddress.ip_address(request.client.host if request.client else "")
+            local = caller.is_loopback
+        except ValueError:
+            local = False
+        if not local or request.url.hostname not in ("127.0.0.1", "localhost", "::1"):
+            raise HTTPException(403, "repositories can only be added or removed from this machine")
+        kind = request.headers.get("content-type", "")
+        if request.method == "POST" and not kind.startswith("application/json"):
+            raise HTTPException(415, "send JSON")
 
     def generator_for(model: str | None) -> Generator:
         name = model or settings.answer_model
@@ -164,6 +194,14 @@ def create_app(
     def model_failed(request: Request, exc: GeneratorError):
         return JSONResponse({"detail": str(exc)}, status_code=502)
 
+    @app.exception_handler(Invalid)
+    def invalid(request: Request, exc: Invalid):
+        return JSONResponse({"detail": str(exc)}, status_code=422)
+
+    @app.exception_handler(Busy)
+    def busy(request: Request, exc: Busy):
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
     @app.exception_handler(PoolTimeout)
     @app.exception_handler(psycopg.OperationalError)
     def no_database(request: Request, exc: Exception):
@@ -192,23 +230,110 @@ def create_app(
     def repos(conn: psycopg.Connection = Depends(connection)) -> list[out.RepoOut]:
         """Every indexed repository."""
         counts = {
-            repo_id: (files, symbols)
-            for repo_id, files, symbols in conn.execute(
+            repo_id: (files, symbols, chunks)
+            for repo_id, files, symbols, chunks in conn.execute(
                 "select r.id,"
                 " (select count(*) from files f where f.repo_id = r.id),"
-                " (select count(*) from symbols s where s.repo_id = r.id)"
+                " (select count(*) from symbols s where s.repo_id = r.id),"
+                " (select count(*) from chunks c where c.repo_id = r.id)"
                 " from repos r"
             )
         }
         models: dict[int, list[str]] = {}
-        for repo_id, model in conn.execute(
-            "select distinct repo_id, model from embeddings order by model"
+        for repo_id, model, vectors in conn.execute(
+            "select repo_id, model, count(*) from embeddings group by repo_id, model order by model"
         ):
-            models.setdefault(repo_id, []).append(model)
+            # a model counts once every chunk has a vector from it. half way
+            # through, vector search would only see part of the repo
+            if vectors >= counts.get(repo_id, (0, 0, 0))[2]:
+                models.setdefault(repo_id, []).append(model)
         return [
-            out.repo_out(repo, *counts.get(repo.id, (0, 0)), models.get(repo.id, []))
+            out.repo_out(
+                repo,
+                *counts.get(repo.id, (0, 0, 0))[:2],
+                models.get(repo.id, []),
+                manager().cloned(repo.root_path),
+            )
             for repo in queries.list_repos(conn)
         ]
+
+    @app.post(
+        "/repos",
+        status_code=202,
+        responses={
+            403: {"model": out.Problem},
+            409: {"model": out.Problem},
+            422: {"model": out.Problem},
+        },
+        dependencies=[Depends(from_this_machine)],
+    )
+    def add_repo(body: out.AddRepoIn) -> out.JobOut:
+        """Index a folder on this machine, or clone a git URL and index that.
+
+        Returns at once with a job to follow at /jobs/{id}: indexing takes
+        seconds, embedding minutes. One job runs at a time. Only allowed from
+        this machine.
+        """
+        if bool(body.path) == bool(body.url):
+            raise Invalid("give a folder path or a git URL, one of the two")
+        if body.path:
+            job = manager().add_path(body.path, body.name, body.embed)
+        else:
+            job = manager().add_url(body.url or "", body.name, body.embed)
+        return out.JobOut(**job.view())
+
+    @app.post(
+        "/repos/{repo}/refresh",
+        status_code=202,
+        responses=problems,
+        dependencies=[Depends(from_this_machine)],
+    )
+    def refresh_repo(
+        repo: str,
+        body: out.RefreshIn | None = None,
+        conn: psycopg.Connection = Depends(connection),
+    ) -> out.JobOut:
+        """Index a repo again, after pulling the latest commit if Atlas cloned it."""
+        target = find_repo(conn, repo)
+        job = manager().refresh(target, body.embed if body else True)
+        return out.JobOut(**job.view())
+
+    @app.delete(
+        "/repos/{repo}",
+        status_code=204,
+        responses=problems,
+        dependencies=[Depends(from_this_machine)],
+    )
+    def remove_repo(repo: str, conn: psycopg.Connection = Depends(connection)) -> Response:
+        """Drop a repo from the index. A folder Atlas cloned is deleted too;
+        any other folder is left as it is."""
+        manager().remove(find_repo(conn, repo))
+        return Response(status_code=204)
+
+    @app.get("/jobs")
+    def jobs() -> list[out.JobOut]:
+        """Jobs that add or refresh repos, newest first. The last twenty are kept."""
+        return [out.JobOut(**job.view()) for job in manager().jobs()]
+
+    @app.get("/jobs/{job_id}", responses={404: {"model": out.Problem}})
+    def job(job_id: str) -> out.JobOut:
+        try:
+            return out.JobOut(**manager().job(job_id).view())
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.delete(
+        "/jobs/{job_id}",
+        responses={404: {"model": out.Problem}},
+        dependencies=[Depends(from_this_machine)],
+    )
+    def stop_job(job_id: str) -> out.JobOut:
+        """Stop a job. A clone stops at once; indexing finishes first, since it
+        lands as a whole; embedding stops between batches and keeps what it did."""
+        try:
+            return out.JobOut(**manager().stop(job_id).view())
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
 
     @app.get("/repos/{repo}/search", responses=problems)
     def search(

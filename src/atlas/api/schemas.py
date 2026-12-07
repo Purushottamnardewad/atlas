@@ -17,8 +17,44 @@ class RepoOut(BaseModel):
     commit: str | None
     files: int
     symbols: int
-    # embedding models this repo has vectors for. empty means keyword search only
+    # embedding models every chunk of this repo has a vector from. empty means
+    # keyword search only, which is also what a repo half way through embedding gets
     embedded_with: list[str]
+    # the folder it was indexed from, and whether Atlas cloned it there itself
+    root_path: str
+    cloned: bool
+
+
+class AddRepoIn(BaseModel):
+    # one or the other: a folder on this machine, or a git URL to clone
+    path: str | None = Field(default=None, max_length=1000)
+    url: str | None = Field(default=None, max_length=1000)
+    # defaults to the folder's name, or the last part of the URL
+    name: str | None = Field(default=None, max_length=100)
+    # build vectors for meaning-based search after indexing. the slow part
+    embed: bool = True
+
+
+class RefreshIn(BaseModel):
+    embed: bool = True
+
+
+class JobOut(BaseModel):
+    id: str
+    action: str
+    repo: str
+    source: str
+    embed: bool
+    state: str
+    stage: str
+    done: int
+    total: int
+    detail: str
+    files: int | None
+    symbols: int | None
+    started: float
+    finished: float | None
+    stopping: bool
 
 
 class SymbolOut(BaseModel):
@@ -227,7 +263,13 @@ class AmbiguousSymbol(Problem):
     candidates: list[SymbolOut]
 
 
-def repo_out(repo: Repo, files: int, symbols: int, models: list[str]) -> RepoOut:
+def repo_out(repo: Repo, files: int, symbols: int, models: list[str], cloned: bool) -> RepoOut:
     return RepoOut(
-        name=repo.name, commit=repo.head_commit, files=files, symbols=symbols, embedded_with=models
+        name=repo.name,
+        commit=repo.head_commit,
+        files=files,
+        symbols=symbols,
+        embedded_with=models,
+        root_path=repo.root_path,
+        cloned=cloned,
     )

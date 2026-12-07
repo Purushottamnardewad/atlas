@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { ApiError, listRepos, type Place, type Repo } from "./api";
+import { ApiError, getJob, listJobs, listRepos, type Job, type Place, type Repo } from "./api";
 import { AskView } from "./components/AskView";
 import { ImpactView } from "./components/ImpactView";
 import { Logo } from "./components/Logo";
+import { RepoSheet } from "./components/RepoSheet";
 import { SearchView } from "./components/SearchView";
 import { SourcePanel } from "./components/SourcePanel";
 import { count } from "./format";
@@ -16,6 +17,8 @@ const TABS = [
 type Tab = (typeof TABS)[number]["id"];
 
 const REMEMBERED = "atlas.repo";
+// how often a running job is looked at, in milliseconds
+const POLL = 700;
 
 export function App() {
   const [repos, setRepos] = useState<Repo[] | null>(null);
@@ -23,16 +26,54 @@ export function App() {
   const [chosen, setChosen] = useState<string | null>(() => localStorage.getItem(REMEMBERED));
   const [tab, setTab] = useState<Tab>("ask");
   const [place, setPlace] = useState<Place | null>(null);
+  const [managing, setManaging] = useState(false);
+  const [job, setJob] = useState<Job | null>(null);
 
-  useEffect(() => {
-    const stop = new AbortController();
-    listRepos(stop.signal)
-      .then(setRepos)
+  function reload(signal?: AbortSignal) {
+    listRepos(signal)
+      .then((list) => {
+        setRepos(list);
+        setError(null);
+      })
       .catch((e) => {
         if (e instanceof ApiError) setError(e.message);
       });
+  }
+
+  useEffect(() => {
+    const stop = new AbortController();
+    reload(stop.signal);
+    // a repo may be being added from before this page was loaded
+    listJobs(stop.signal)
+      .then((list) => setJob(list[0] ?? null))
+      .catch(() => {
+        // an older server has no jobs. nothing to show
+      });
     return () => stop.abort();
   }, []);
+
+  // follow a running job. the repo list changes when indexing lands and again
+  // when the vectors are done, so it is read again at each change of stage
+  useEffect(() => {
+    if (job?.state !== "running") return;
+    const timer = window.setTimeout(() => {
+      getJob(job.id)
+        .then((next) => {
+          if (next.stage !== job.stage || next.state !== job.state) reload();
+          setJob(next);
+        })
+        .catch(() => setJob({ ...job }));
+    }, POLL);
+    return () => window.clearTimeout(timer);
+  }, [job]);
+
+  // the sheet gives the keyboard back to whatever opened it
+  const sheetOpener = useRef<HTMLElement | null>(null);
+  function manage(open: boolean) {
+    if (open && document.activeElement instanceof HTMLElement) sheetOpener.current = document.activeElement;
+    setManaging(open);
+    if (!open) window.setTimeout(() => sheetOpener.current?.focus({ preventScroll: true }));
+  }
 
   const repo = repos?.find((r) => r.name === chosen) ?? repos?.[0] ?? null;
 
@@ -79,81 +120,124 @@ export function App() {
     event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
   }
 
+  const working = job?.state === "running" ? job : null;
+
   return (
-    <div className={place ? "page with-source" : "page"}>
-      <main>
-        <header className="top">
-          <h1>
-            <Logo />
-            Atlas
-          </h1>
-          {repos && repos.length > 0 && repo && (
-            <label className="repo">
-              <select value={repo.name} onChange={(e) => choose(e.target.value)} aria-label="Repository">
-                {repos.map((r) => (
-                  <option key={r.name} value={r.name}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-              <span className="muted small">
-                {count(repo.files, "file")}, {count(repo.symbols, "symbol")}
-                {repo.commit && ` at ${repo.commit.slice(0, 8)}`}
-                {!repo.embedded_with.length && ", keyword search only"}
-              </span>
-            </label>
-          )}
-        </header>
-
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {repos && !repos.length && (
-          <p className="muted">
-            Nothing is indexed yet. Run <code>atlas index &lt;path&gt;</code> and reload.
-          </p>
-        )}
-        {!repos && !error && <p className="muted">Loading…</p>}
-
-        {repo && (
-          <>
-            <nav
-              className="tabs"
-              role="tablist"
-              onKeyDown={step}
-              style={{ "--count": TABS.length, "--at": TABS.findIndex((t) => t.id === tab) } as CSSProperties}
-            >
-              <span className="thumb" aria-hidden="true" />
-              {TABS.map((t) => (
+    <>
+      <div className={place ? "page with-source" : "page"} inert={managing || undefined}>
+        <main>
+          <header className="top">
+            <h1>
+              <Logo />
+              Atlas
+            </h1>
+            {repos && repos.length > 0 && repo && (
+              <div className="repo">
+                <select value={repo.name} onChange={(e) => choose(e.target.value)} aria-label="Repository">
+                  {repos.map((r) => (
+                    <option key={r.name} value={r.name}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
                 <button
-                  key={t.id}
                   type="button"
-                  role="tab"
-                  aria-selected={tab === t.id}
-                  tabIndex={tab === t.id ? 0 : -1}
-                  className={tab === t.id ? "tab on" : "tab"}
-                  onClick={() => setTab(t.id)}
+                  className="quiet glyph"
+                  onClick={() => manage(true)}
+                  aria-label="Add or manage repositories"
+                  title="Add or manage repositories"
                 >
-                  {t.label}
+                  <svg viewBox="0 0 12 12" aria-hidden="true">
+                    <path d="M6 1.5v9M1.5 6h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
                 </button>
-              ))}
-            </nav>
-            {/* all three stay mounted so switching tabs does not throw away a paid answer */}
-            <section hidden={tab !== "ask"}>
-              <AskView repo={repo} onOpen={show} />
-            </section>
-            <section hidden={tab !== "search"}>
-              <SearchView repo={repo} onOpen={show} />
-            </section>
-            <section hidden={tab !== "impact"}>
-              <ImpactView repo={repo} onOpen={show} />
-            </section>
-          </>
-        )}
-      </main>
-      {repo && place && <SourcePanel repo={repo.name} place={place} onClose={() => show(null)} />}
-    </div>
+                {working ? (
+                  <button type="button" className="quiet job-chip" onClick={() => manage(true)}>
+                    {working.action === "add" ? "Adding" : "Refreshing"} {working.repo}
+                    {working.stage === "embedding" && working.total > 0
+                      ? ` · ${Math.floor((100 * working.done) / working.total)}%`
+                      : "…"}
+                  </button>
+                ) : (
+                  <span className="muted small">
+                    {count(repo.files, "file")}, {count(repo.symbols, "symbol")}
+                    {repo.commit && ` at ${repo.commit.slice(0, 8)}`}
+                    {!repo.embedded_with.length && ", keyword search only"}
+                  </span>
+                )}
+              </div>
+            )}
+          </header>
+
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          {repos && !repos.length && (
+            <div className="empty">
+              <h2>Nothing is indexed yet</h2>
+              <p className="muted">
+                Add a git repository to get started. Use a folder on this Mac or a git URL.
+              </p>
+              <button type="button" className="primary" onClick={() => manage(true)}>
+                {working ? `Adding ${working.repo}…` : "Add a repository"}
+              </button>
+            </div>
+          )}
+          {!repos && !error && <p className="muted">Loading…</p>}
+
+          {repo && (
+            <>
+              <nav
+                className="tabs"
+                role="tablist"
+                onKeyDown={step}
+                style={{ "--count": TABS.length, "--at": TABS.findIndex((t) => t.id === tab) } as CSSProperties}
+              >
+                <span className="thumb" aria-hidden="true" />
+                {TABS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === t.id}
+                    tabIndex={tab === t.id ? 0 : -1}
+                    className={tab === t.id ? "tab on" : "tab"}
+                    onClick={() => setTab(t.id)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </nav>
+              {/* all three stay mounted so switching tabs does not throw away a paid answer */}
+              <section hidden={tab !== "ask"}>
+                <AskView repo={repo} onOpen={show} />
+              </section>
+              <section hidden={tab !== "search"}>
+                <SearchView repo={repo} onOpen={show} />
+              </section>
+              <section hidden={tab !== "impact"}>
+                <ImpactView repo={repo} onOpen={show} />
+              </section>
+            </>
+          )}
+        </main>
+        {repo && place && <SourcePanel repo={repo.name} place={place} onClose={() => show(null)} />}
+      </div>
+      {managing && (
+        <RepoSheet
+          repos={repos ?? []}
+          job={job}
+          onJob={setJob}
+          onChanged={() => reload()}
+          onChoose={(name) => {
+            choose(name);
+            manage(false);
+          }}
+          onClose={() => manage(false)}
+        />
+      )}
+    </>
   );
 }

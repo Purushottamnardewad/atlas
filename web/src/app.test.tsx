@@ -1,12 +1,20 @@
 // The page end to end, against a pretend server.
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Answer, Repo } from "./api";
+import type { Answer, Job, Repo } from "./api";
 import { App } from "./App";
 
-const repo: Repo = { name: "django", commit: "abcdef1234", files: 2846, symbols: 40000, embedded_with: ["m"] };
+const repo: Repo = {
+  name: "django",
+  commit: "abcdef1234",
+  files: 2846,
+  symbols: 40000,
+  embedded_with: ["m"],
+  root_path: "/code/django",
+  cloned: false,
+};
 
 const answer: Answer = {
   question: "Where is the session cookie set?",
@@ -53,15 +61,23 @@ type Route = (url: URL, init?: RequestInit) => Response | undefined;
 
 // each test says what the server answers; anything else is a mistake in the page
 function serve(...routes: Route[]) {
+  return serveRepos(() => [repo], ...routes);
+}
+
+// the same, with the repo list read fresh each time it is asked for
+function serveRepos(repos: () => Repo[], ...routes: Route[]) {
   const calls: { url: URL; init?: RequestInit }[] = [];
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = new URL(input, "http://atlas.test");
     calls.push({ url, init });
-    if (url.pathname === "/repos") return json([repo]);
+    const method = init?.method ?? "GET";
+    if (url.pathname === "/repos" && method === "GET") return json(repos());
     for (const route of routes) {
       const response = route(url, init);
       if (response) return response;
     }
+    // no job running unless a test says so
+    if (url.pathname === "/jobs" && method === "GET") return json([]);
     throw new Error(`the page asked for ${url.pathname}, which this test did not expect`);
   });
   return calls;
@@ -161,7 +177,7 @@ test("says why when there is no answer", async () => {
 
   await user.type(await screen.findByLabelText("Question"), "How do I use Kafka?{Enter}");
   expect(await screen.findByText("No answer")).toBeTruthy();
-  expect(screen.getByText(/so no model was asked/)).toBeTruthy();
+  expect(screen.getByText(/No model was asked/)).toBeTruthy();
   expect(screen.getByText("No model call was made.")).toBeTruthy();
 });
 
@@ -377,6 +393,141 @@ test("an answer saved before a re-index says its lines may have moved", async ()
   render(<App />);
 
   expect(await screen.findByText(/sets the cookie with/)).toBeTruthy();
-  expect(screen.getByText(/indexed again since, so the cited lines may have moved/)).toBeTruthy();
+  expect(screen.getByText(/indexed again since then\. Cited lines may have moved/)).toBeTruthy();
   expect(screen.getByText(/^Saved Jan 2, /)).toBeTruthy();
+});
+
+const job = (over: Partial<Job>): Job => ({
+  id: "j1",
+  action: "add",
+  repo: "hono",
+  source: "/code/hono",
+  embed: true,
+  state: "running",
+  stage: "indexing",
+  done: 0,
+  total: 0,
+  detail: "",
+  files: null,
+  symbols: null,
+  started: 1,
+  finished: null,
+  stopping: false,
+  ...over,
+});
+
+const hono: Repo = { ...repo, name: "hono", files: 356, symbols: 2544, embedded_with: [], root_path: "/code/hono" };
+
+test("adds a folder, follows the job, and opens the new repo", async () => {
+  const user = userEvent.setup();
+  let list = [repo];
+  // what the job says at each look, the last one repeated
+  const looks = [
+    job({ stage: "embedding", files: 356, symbols: 2544, done: 1200, total: 3259 }),
+    job({ state: "done", stage: "embedding", files: 356, symbols: 2544, done: 3259, total: 3259, finished: 2 }),
+  ];
+  const calls = serveRepos(
+    () => list,
+    (url, init) => {
+      if (url.pathname === "/repos" && init?.method === "POST") return json(job({}), 202);
+      if (url.pathname === "/jobs/j1") {
+        const next = looks.length > 1 ? looks.shift()! : looks[0]!;
+        if (next.files) list = [repo, { ...hono, embedded_with: next.state === "done" ? ["m"] : [] }];
+        return json(next);
+      }
+      return undefined;
+    },
+  );
+  render(<App />);
+
+  await user.click(await screen.findByRole("button", { name: "Add or manage repositories" }));
+  const sheet = screen.getByRole("dialog", { name: "Repositories" });
+  await user.type(within(sheet).getByLabelText("Folder path"), "/code/hono");
+  await user.click(within(sheet).getByRole("button", { name: "Add" }));
+
+  const sent = calls.find((c) => c.url.pathname === "/repos" && c.init?.method === "POST");
+  expect(JSON.parse(String(sent?.init?.body))).toEqual({ path: "/code/hono", name: null, embed: true });
+  expect(new Headers(sent?.init?.headers).get("content-type")).toBe("application/json");
+
+  expect(await within(sheet).findByText(/Building smart search: 1,200 of 3,259/, {}, { timeout: 4000 })).toBeTruthy();
+  expect(within(sheet).getByText("Indexed 356 files, 2,544 symbols")).toBeTruthy();
+  expect(await within(sheet).findByText("Added hono", {}, { timeout: 4000 })).toBeTruthy();
+  expect(within(sheet).getByText("Smart search is ready")).toBeTruthy();
+
+  await user.click(within(sheet).getByRole("button", { name: "Open hono" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect((screen.getByLabelText("Repository") as HTMLSelectElement).value).toBe("hono");
+  expect(screen.getByText(/356 files, 2,544 symbols/)).toBeTruthy();
+});
+
+test("a git URL goes as a URL, and a refusal says why", async () => {
+  const user = userEvent.setup();
+  serve((url, init) =>
+    url.pathname === "/repos" && init?.method === "POST"
+      ? json({ detail: "give an https:// or ssh address, like https://github.com/encode/httpx" }, 422)
+      : undefined,
+  );
+  render(<App />);
+
+  await user.click(await screen.findByRole("button", { name: "Add or manage repositories" }));
+  const sheet = screen.getByRole("dialog", { name: "Repositories" });
+  await user.click(within(sheet).getByRole("radio", { name: "Git URL" }));
+  await user.type(within(sheet).getByLabelText("Git URL"), "file:///etc");
+  await user.click(within(sheet).getByRole("button", { name: "Add" }));
+
+  expect((await within(sheet).findByRole("alert")).textContent).toMatch(/https:\/\/ or ssh/);
+});
+
+test("removing asks first, says what happens to the folder, and hides a stale open button", async () => {
+  const user = userEvent.setup();
+  let list = [repo, hono];
+  const calls = serveRepos(
+    () => list,
+    (url, init) => {
+      // the last job added hono, so its card offers to open it until it is gone
+      if (url.pathname === "/jobs") return json([job({ state: "done", files: 356, symbols: 2544, finished: 2 })]);
+      if (url.pathname === "/repos/hono" && init?.method === "DELETE") {
+        list = [repo];
+        return new Response(null, { status: 204 });
+      }
+      return undefined;
+    },
+  );
+  render(<App />);
+
+  await user.click(await screen.findByRole("button", { name: "Add or manage repositories" }));
+  const sheet = screen.getByRole("dialog", { name: "Repositories" });
+  expect(await within(sheet).findByRole("button", { name: "Open hono" })).toBeTruthy();
+  const row = within(sheet).getByText("hono", { selector: "strong" }).closest("li")!;
+  await user.click(within(row).getByRole("button", { name: "Remove" }));
+  expect(within(row).getByText(/Your folder stays as it is/)).toBeTruthy();
+  expect(calls.some((c) => c.init?.method === "DELETE")).toBe(false);
+
+  await user.click(within(within(row).getByRole("group")).getByRole("button", { name: "Remove" }));
+  expect(calls.some((c) => c.url.pathname === "/repos/hono" && c.init?.method === "DELETE")).toBe(true);
+  await waitFor(() => expect(within(sheet).queryByText("hono", { selector: "strong" })).toBeNull());
+  expect(within(sheet).queryByRole("button", { name: "Open hono" })).toBeNull();
+});
+
+test("escape closes the sheet, and the page behind it is out of reach while it is open", async () => {
+  const user = userEvent.setup();
+  serve();
+  render(<App />);
+
+  const opener = await screen.findByRole("button", { name: "Add or manage repositories" });
+  await user.click(opener);
+  expect(document.querySelector(".page")?.hasAttribute("inert")).toBe(true);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.querySelector(".page")?.hasAttribute("inert")).toBe(false);
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+});
+
+test("with nothing indexed, the page offers to add a repository", async () => {
+  const user = userEvent.setup();
+  serveRepos(() => []);
+  render(<App />);
+
+  await user.click(await screen.findByRole("button", { name: "Add a repository" }));
+  expect(screen.getByRole("dialog", { name: "Repositories" })).toBeTruthy();
 });

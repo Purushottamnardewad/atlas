@@ -126,7 +126,7 @@ export function SourcePanel({ repo, place, onClose }: Props) {
         </div>
       )}
       {!loaded && !error && <p className="muted pad">Loading…</p>}
-      <footer className="muted">As indexed. This is the text the citations were checked against.</footer>
+      <footer className="muted">Shown as indexed. Citations were checked against this text.</footer>
     </aside>
   );
 }

@@ -149,7 +149,7 @@ export function AskView({ repo, onOpen }: Props) {
           {state.saved.commit &&
             repo.commit &&
             state.saved.commit !== repo.commit &&
-            " The repository has been indexed again since, so the cited lines may have moved."}
+            " The repository was indexed again since then. Cited lines may have moved."}
         </p>
       )}
       <Progress state={state} />

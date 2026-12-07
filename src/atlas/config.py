@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     api_pool_size: int = 8
     # the built web UI (`npm run build` in web/). served at / when it is there
     web_dir: Path = Path("web/dist")
+    # whether the API may add, refresh and remove repositories. even when it may,
+    # only requests from this machine are let through
+    manage_repos: bool = True
+    # where repositories added by git URL are cloned to
+    clone_dir: Path = Path(".atlas/repos")
 
 
 @lru_cache

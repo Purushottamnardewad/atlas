@@ -49,7 +49,7 @@ export function Progress({ state }: { state: AskState }) {
         );
       })}
       {running && !steps.length && <li className="current">Starting…</li>}
-      {stopped && <li className="cut">Stopped. A model call already under way is still billed; no more are made.</li>}
+      {stopped && <li className="cut">Stopped. The call already in progress is still billed. No more will be made.</li>}
     </ol>
   );
 }

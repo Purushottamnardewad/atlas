@@ -49,7 +49,7 @@ export function SearchView({ repo, onOpen }: Props) {
         </button>
       </form>
       <p className="muted small">
-        The same search an answer starts from ({retrieverFor(repo)}), without the model.
+        Free. This is the search every answer starts from ({retrieverFor(repo)}).
       </p>
       {error && (
         <p className="error" role="alert">

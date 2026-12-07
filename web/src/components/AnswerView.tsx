@@ -6,9 +6,9 @@ import { PlaceLink } from "./PlaceLink";
 
 // why there is no answer, in the order the pipeline can give up
 const REASONS: Record<string, string> = {
-  no_match: "Nothing in the index is close enough to this question, so no model was asked.",
-  not_in_excerpts: "The model read the code that was found and said the answer is not in it.",
-  unverifiable: "The model wrote an answer, but none of it got through the citation check.",
+  no_match: "Nothing in this repository matches the question. No model was asked.",
+  not_in_excerpts: "The model read the code that was found. It said the answer is not there.",
+  unverifiable: "The model answered but none of it passed the citation check.",
   declined: "The model declined to answer this.",
   ambiguous: "That name fits more than one symbol. Pick the one you mean:",
 };

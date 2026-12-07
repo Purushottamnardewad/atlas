@@ -8,8 +8,33 @@ export interface Repo {
   commit: string | null;
   files: number;
   symbols: number;
+  // models every chunk has a vector from. empty means keyword search only
   embedded_with: string[];
+  // the folder it was indexed from, and whether Atlas cloned it there
+  root_path: string;
+  cloned: boolean;
 }
+
+// adding or refreshing a repo, which runs on the server in the background
+export interface Job {
+  id: string;
+  action: "add" | "refresh";
+  repo: string;
+  source: string;
+  embed: boolean;
+  state: "running" | "done" | "failed" | "cancelled";
+  stage: "starting" | "cloning" | "updating" | "indexing" | "embedding";
+  done: number;
+  total: number;
+  detail: string;
+  files: number | null;
+  symbols: number | null;
+  started: number;
+  finished: number | null;
+  stopping: boolean;
+}
+
+export type RepoOrigin = { path: string } | { url: string };
 
 export interface Sym {
   kind: string;
@@ -198,6 +223,26 @@ async function get<T>(input: string, signal?: AbortSignal): Promise<T> {
 const repoPath = (repo: string) => `/repos/${encodeURIComponent(repo)}`;
 
 export const listRepos = (signal?: AbortSignal) => get<Repo[]>(url("/repos"), signal);
+
+async function send<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+  const response = await request(url(path), {
+    method,
+    // the server only takes changes as JSON, which another site cannot send here
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return response.status === 204 ? (undefined as T) : response.json();
+}
+
+export const addRepo = (origin: RepoOrigin, name: string, embed: boolean) =>
+  send<Job>("POST", "/repos", { ...origin, name: name.trim() || null, embed });
+export const refreshRepo = (repo: string, embed = true) =>
+  send<Job>("POST", `${repoPath(repo)}/refresh`, { embed });
+export const removeRepo = (repo: string) => send<void>("DELETE", repoPath(repo));
+export const listJobs = (signal?: AbortSignal) => get<Job[]>(url("/jobs"), signal);
+export const getJob = (id: string, signal?: AbortSignal) =>
+  get<Job>(url(`/jobs/${encodeURIComponent(id)}`), signal);
+export const stopJob = (id: string) => send<Job>("DELETE", `/jobs/${encodeURIComponent(id)}`);
 
 export const search = (repo: string, q: string, retriever: string, signal?: AbortSignal) =>
   get<SearchResult>(url(`${repoPath(repo)}/search`, { q, retriever, k: 15 }), signal);

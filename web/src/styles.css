@@ -43,7 +43,9 @@
   --syn-builtin: #326d74;
   --syn-attr: #815f03;
 
-  --shadow-card: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px rgba(0, 0, 0, 0.04);
+  /* three layers: an edge, a contact shadow and a soft one from further off */
+  --shadow-card: 0 0 0 0.5px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.06);
+  --glow: rgba(0, 113, 227, 0.08);
   --shadow-control: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.12);
   --bar: rgba(245, 245, 247, 0.8);
   --bar-editor: rgba(255, 255, 255, 0.78);
@@ -101,7 +103,11 @@
     --syn-builtin: #67b7a4;
     --syn-attr: #e0a26f;
 
-    --shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 2px rgba(0, 0, 0, 0.3);
+    /* in the dark a surface is lit from above: a bright top edge does what a shadow cannot */
+    --shadow-card:
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.14), 0 0 0 0.5px rgba(255, 255, 255, 0.08),
+      0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.3);
+    --glow: rgba(10, 132, 255, 0.15);
     --shadow-control: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 2px rgba(0, 0, 0, 0.4);
     --bar: rgba(22, 22, 24, 0.8);
     --bar-editor: rgba(31, 31, 36, 0.78);
@@ -243,7 +249,12 @@ pre,
 
 /* a hairline under the toolbar only once something has scrolled beneath it */
 @supports (animation-timeline: scroll()) {
+  /* clear until something scrolls under it. a page too short to scroll never
+     starts the animation, so clear has to be the resting state */
   .top {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     animation: scroll-edge linear both;
     animation-timeline: scroll(root);
     animation-range: 0 1.5rem;
@@ -252,6 +263,9 @@ pre,
 
 @keyframes scroll-edge {
   to {
+    background-color: var(--bar);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+    backdrop-filter: saturate(180%) blur(24px);
     border-bottom-color: var(--line);
   }
 }
@@ -1200,6 +1214,431 @@ button.copy.copied {
   margin: 0.6rem auto;
 }
 
+/* ---------- repositories sheet ---------- */
+
+/* round glyph buttons, wherever they are */
+button.glyph {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+button.glyph:hover {
+  color: var(--text);
+}
+
+button.glyph svg {
+  width: 0.7rem;
+  height: 0.7rem;
+}
+
+/* the same weight as Ask, for the one thing a screen is for */
+button.primary,
+button.open {
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: 0.5rem 1.15rem;
+  font-weight: 600;
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+button.primary:active:not(:disabled),
+button.open:active:not(:disabled) {
+  background: var(--accent-pressed);
+}
+
+button.danger {
+  background: var(--bad);
+  color: #fff;
+  padding: 0.32rem 0.8rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+button.danger-text {
+  color: var(--bad);
+}
+
+.job-chip {
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  margin: 3rem 0;
+  max-width: 34rem;
+}
+
+.empty h2 {
+  font-size: 1.4rem;
+  letter-spacing: -0.02em;
+  margin: 0 0 0.4rem;
+}
+
+.empty p {
+  margin: 0 0 1.2rem;
+}
+
+/* a modal task: the page dims and steps back, the sheet comes forward */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: start center;
+  padding: 6vh 1rem 1rem;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.22);
+  animation: fade 0.2s ease-out;
+}
+
+.sheet {
+  width: min(40rem, 100%);
+  background: var(--card);
+  border-radius: 18px;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.12),
+    0 10px 30px rgba(0, 0, 0, 0.18),
+    0 30px 80px rgba(0, 0, 0, 0.18);
+  padding: 0.4rem 1.4rem 1.4rem;
+  animation: sheet-in 0.32s var(--ease);
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+
+.sheet > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0 0.4rem;
+}
+
+.sheet > header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  letter-spacing: -0.015em;
+}
+
+.sheet h3 {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 1.3rem 0 0.55rem;
+}
+
+.sheet .tabs {
+  margin: 0 0 0.75rem;
+}
+
+.sheet input:not([type="checkbox"]) {
+  width: 100%;
+}
+
+.add .hint {
+  margin: 0.45rem 0.1rem 0;
+  font-size: 0.8rem;
+}
+
+.add-row {
+  display: flex;
+  gap: 0.9rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+}
+
+.add-row input:not([type="checkbox"]) {
+  flex: 1 1 12rem;
+  width: auto;
+}
+
+.add-actions,
+.job-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.add .error {
+  margin: 0.8rem 0 0;
+}
+
+.job {
+  background: var(--fill);
+  border-radius: var(--radius-card);
+  padding: 0.2rem 1rem 0.9rem;
+  margin-top: 0.4rem;
+}
+
+.job h3 {
+  color: var(--text);
+  font-size: 0.95rem;
+  margin: 0.75rem 0 0.4rem;
+}
+
+.job .progress {
+  margin: 0;
+}
+
+.job .progress li {
+  overflow-wrap: anywhere;
+}
+
+.job .note,
+.job .error {
+  margin: 0.6rem 0 0;
+  background: var(--card);
+}
+
+.job-actions:empty {
+  display: none;
+}
+
+/* a thin bar, as macOS draws a determinate progress indicator */
+.job progress {
+  display: block;
+  width: 100%;
+  height: 0.35rem;
+  margin: 0.45rem 0 0.2rem;
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  background: var(--fill-strong);
+  overflow: hidden;
+}
+
+.job progress::-webkit-progress-bar {
+  background: var(--fill-strong);
+  border-radius: 999px;
+}
+
+.job progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.4s var(--ease);
+}
+
+.job progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.repo-list li {
+  display: grid;
+  gap: 0.2rem;
+}
+
+/* the path on one line, the counts under it, whatever the length of the path */
+.repo-list .row-sub {
+  display: grid;
+  gap: 0.05rem;
+}
+
+/* cut from the start when it is too long: the folder's own name is at the end */
+.repo-path {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-size: 0.78rem;
+}
+
+.row-actions,
+.confirm {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 0.35rem;
+}
+
+.confirm .small {
+  flex: 1 1 100%;
+  margin-bottom: 0.2rem;
+}
+
+.repo-list .error {
+  margin: 0.4rem 0 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .sheet-backdrop {
+    background: rgba(0, 0, 0, 0.45);
+  }
+
+  .sheet {
+    background: #232328;
+  }
+}
+
+/* ---------- depth and finish ---------- */
+
+/* a faint wash of the accent behind the top of the page, for the surfaces to sit on.
+   only where the toolbar can clear itself at the top, or it would show as a band */
+@supports (animation-timeline: scroll()) {
+  body {
+    background:
+      radial-gradient(64rem 30rem at 50% -11rem, var(--glow), transparent 72%) fixed,
+      var(--bg);
+  }
+}
+
+/* the one filled button on a screen: lit from above, with a little of its colour under it */
+button[type="submit"],
+button.primary,
+button.open {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, white), var(--accent));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 2px rgba(0, 0, 0, 0.16),
+    0 4px 14px var(--accent-soft-strong);
+  transition:
+    transform 0.1s ease-out,
+    filter 0.15s ease-out,
+    box-shadow 0.15s ease-out;
+}
+
+button[type="submit"]:hover:not(:disabled),
+button.primary:hover:not(:disabled),
+button.open:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+/* not yet usable is a quiet grey, not a washed-out blue */
+button[type="submit"]:disabled,
+button.primary:disabled,
+button.open:disabled {
+  opacity: 1;
+  background: var(--fill-strong);
+  color: var(--faint);
+  box-shadow: none;
+}
+
+/* suggestions and the add button are small raised controls, like the menu beside them */
+.examples .quiet,
+.repo .glyph {
+  background: var(--card);
+  box-shadow: var(--shadow-control);
+}
+
+.examples .quiet {
+  padding: 0.4rem 0.9rem;
+  transition:
+    transform 0.18s var(--ease),
+    box-shadow 0.18s ease-out;
+}
+
+.examples .quiet:hover,
+.repo .glyph:hover {
+  background: var(--card);
+}
+
+.examples .quiet:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    var(--shadow-control),
+    0 6px 16px rgba(0, 0, 0, 0.08);
+}
+
+.repo .glyph {
+  width: 1.95rem;
+  height: 1.95rem;
+}
+
+.repo .glyph svg {
+  width: 0.72rem;
+  height: 0.72rem;
+}
+
+.ask textarea,
+.ask textarea:focus-visible {
+  padding-top: 1rem;
+  min-height: 4.6rem;
+}
+
+/* the sheet is a thick material: the page blurs behind it as well as dimming */
+.sheet-backdrop {
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+
+.sheet {
+  padding: 0.5rem 1.5rem 1.5rem;
+  border-radius: 20px;
+}
+
+/* headings inside it are labels over groups, as in a settings pane */
+.sheet h3 {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin: 1.6rem 0 0.6rem 0.1rem;
+}
+
+.job h3 {
+  font-size: 0.95rem;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  margin: 0.75rem 0 0.4rem;
+}
+
+/* fields in the sheet are wells in its surface, not outlined boxes on it */
+.sheet input:not([type="checkbox"]) {
+  background: var(--fill);
+  box-shadow: none;
+  padding: 0.62rem 0.85rem;
+}
+
+.sheet input:not([type="checkbox"]):focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    0 0 0 3.5px var(--ring);
+}
+
+.sheet .rows {
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  background: none;
+}
+
+.add .hint {
+  line-height: 1.45;
+}
+
+@media (prefers-color-scheme: dark) {
+  .tabs .thumb {
+    box-shadow:
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.2),
+      0 1px 2px rgba(0, 0, 0, 0.3),
+      0 3px 8px rgba(0, 0, 0, 0.25);
+  }
+
+  .sheet {
+    box-shadow:
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.16),
+      0 0 0 0.5px rgba(255, 255, 255, 0.1),
+      0 24px 70px rgba(0, 0, 0, 0.55);
+  }
+
+  .examples .quiet:hover {
+    box-shadow:
+      var(--shadow-control),
+      0 6px 16px rgba(0, 0, 0, 0.35);
+  }
+}
+
 /* ---------- motion ---------- */
 
 @keyframes fade {
@@ -1294,7 +1733,8 @@ button.copy.copied {
 @media (prefers-reduced-transparency: reduce) {
   .top,
   .source header,
-  .source footer {
+  .source footer,
+  .sheet-backdrop {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
