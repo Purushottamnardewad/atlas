@@ -96,9 +96,42 @@ test("says so when the server cannot be reached or nothing is set", async () => 
     throw new TypeError("network");
   });
   const down = await visit("/atlas/repos");
-  assert.equal(down.status, 502);
-  assert.match((await down.json()).detail, /not reachable/);
+  assert.equal(down.status, 503);
+  assert.match((await down.json()).detail, /offline/);
 
   const unset = await worker.fetch(new Request("https://example.com/atlas/"), {});
   assert.equal(unset.status, 503);
+});
+
+test("a visitor gets a page when the tunnel is down, the page's own requests get JSON", async () => {
+  // what Cloudflare sends back when no tunnel is connected
+  origin(() => new Response("<html>error 1033</html>", { status: 530, headers: { "Content-Type": "text/html" } }));
+
+  const page = await visit("/atlas/", { headers: { Accept: "text/html,application/xhtml+xml" } });
+  assert.equal(page.status, 503);
+  assert.equal(page.headers.get("Content-Type"), "text/html; charset=utf-8");
+  assert.equal(page.headers.get("Cache-Control"), "no-store");
+  assert.match(await page.text(), /Atlas is offline right now/);
+
+  const api = await visit("/atlas/repos", { headers: { Accept: "application/json" } });
+  assert.equal(api.status, 503);
+  assert.match((await api.json()).detail, /offline/);
+});
+
+test("the server's own errors are passed on, not taken for it being down", async () => {
+  const problem = JSON.stringify({ detail: "the Claude API is overloaded" });
+  origin(() => new Response(problem, { status: 502, headers: { "Content-Type": "application/json" } }));
+
+  const reply = await visit("/atlas/repos/django/ask", { method: "POST", body: "{}" });
+  assert.equal(reply.status, 502);
+  assert.equal(await reply.text(), problem);
+});
+
+test("Cloudflare's own JSON error counts as down", async () => {
+  const cloudflare = JSON.stringify({ title: "Error 502: Bad gateway", status: 502, cloudflare_error: true });
+  origin(() => new Response(cloudflare, { status: 502, headers: { "Content-Type": "application/json" } }));
+
+  const reply = await visit("/atlas/repos", { headers: { Accept: "application/json" } });
+  assert.equal(reply.status, 503);
+  assert.match((await reply.json()).detail, /offline/);
 });
