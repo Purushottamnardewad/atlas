@@ -234,10 +234,12 @@ function RepoRow({
         {!repo.embedded_with.length && <span className="tag">keyword search</span>}
       </div>
       <div className="row-sub muted small">
-        <code className="repo-path" title={repo.root_path}>
-          {/* the mark keeps the leading slash at the front when the path is cut from the left */}
-          {"\u200E" + repo.root_path}
-        </code>
+        {repo.root_path && (
+          <code className="repo-path" title={repo.root_path}>
+            {/* the mark keeps the leading slash at the front when the path is cut from the left */}
+            {"\u200E" + repo.root_path}
+          </code>
+        )}
         <span>
           {count(repo.files, "file")}, {count(repo.symbols, "symbol")}
         </span>

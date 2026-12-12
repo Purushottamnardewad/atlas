@@ -246,12 +246,15 @@ def test_demo_turns_off_repo_management_and_long_questions(demo_repo, test_db_ur
             "/repos/shop/ask", params=KEYWORD, json={**QUESTION, "question": "x" * 51}
         )
         left = client.get("/limits").json()
+        repos = client.get("/repos").json()
 
     # a folder on the server never: only a GitHub link, below
     assert add.status_code == 422
     assert refresh.status_code == 403 and remove.status_code == 403
     assert long.status_code == 422 and "50 characters" in long.json()["detail"]
     assert left["manage_repos"] is False and left["max_question"] == 50
+    # where the server keeps its repos is not shown
+    assert repos and all(repo["root_path"] == "" for repo in repos)
 
 
 @pytestmark_db

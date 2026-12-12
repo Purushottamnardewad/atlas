@@ -20,7 +20,8 @@ class RepoOut(BaseModel):
     # embedding models every chunk of this repo has a vector from. empty means
     # keyword search only, which is also what a repo half way through embedding gets
     embedded_with: list[str]
-    # the folder it was indexed from, and whether Atlas cloned it there itself
+    # the folder it was indexed from, and whether Atlas cloned it there itself.
+    # empty in demo mode, where the server's folders are nobody's business
     root_path: str
     cloned: bool
 
@@ -286,13 +287,15 @@ class AmbiguousSymbol(Problem):
     candidates: list[SymbolOut]
 
 
-def repo_out(repo: Repo, files: int, symbols: int, models: list[str], cloned: bool) -> RepoOut:
+def repo_out(
+    repo: Repo, files: int, symbols: int, models: list[str], cloned: bool, show_path: bool = True
+) -> RepoOut:
     return RepoOut(
         name=repo.name,
         commit=repo.head_commit,
         files=files,
         symbols=symbols,
         embedded_with=models,
-        root_path=repo.root_path,
+        root_path=repo.root_path if show_path else "",
         cloned=cloned,
     )

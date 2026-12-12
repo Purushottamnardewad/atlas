@@ -445,6 +445,7 @@ def create_app(
                 *counts.get(repo.id, (0, 0, 0))[:2],
                 models.get(repo.id, []),
                 manager().cloned(repo.root_path),
+                show_path=demo is None,
             )
             for repo in queries.list_repos(conn)
             if repo.id not in hidden
