@@ -17,3 +17,6 @@ build/
 data/repos/
 
 node_modules/
+
+# the worker has no dependencies, so its lock file says nothing
+deploy/cloudflare/package-lock.json
