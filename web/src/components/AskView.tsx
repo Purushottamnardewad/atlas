@@ -1,17 +1,12 @@
 import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { ApiError, ask, retrieverFor, type Limits, type Mode, type Place, type Repo, type Sym } from "../api";
 import { idle, reduce } from "../askState";
+import { examplesFor } from "../examples";
 import { when } from "../format";
 import { forget, keep, load, type Saved } from "../history";
 import { AnswerView } from "./AnswerView";
 import { History } from "./History";
 import { Progress } from "./Progress";
-
-const EXAMPLES = [
-  "Where is the session cookie set?",
-  "How does the ORM decide between INSERT and UPDATE on save?",
-  "What depends on get_user_model?",
-];
 
 interface Props {
   repo: Repo;
@@ -140,7 +135,7 @@ export function AskView({ repo, onOpen, limits = null, onAsked }: Props) {
       {!state.question && (
         <div className="examples">
           <span className="muted">Try</span>
-          {EXAMPLES.map((example) => (
+          {examplesFor(repo.name).map((example) => (
             <button key={example} type="button" className="quiet" onClick={() => setQuestion(example)}>
               {example}
             </button>
