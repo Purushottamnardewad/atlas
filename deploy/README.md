@@ -133,6 +133,22 @@ The secret stays on the server. If it leaks, rotate it in the dashboard and upda
 
 Point the project card at `https://purushottamnardewad.com/atlas/`.
 
+## 6. Get an email when it goes down
+
+`https://purushottamnardewad.com/atlas/health` is free to check. It never calls the model.
+It says `"database":"ok"` while everything works. When the database is down it says
+`"unreachable"` instead. When the server or tunnel is down the Worker serves the offline
+page. Either way that text goes missing. That's what the monitor watches for.
+
+1. Sign up at [UptimeRobot](https://uptimerobot.com). The free plan is enough.
+2. Add a monitor of type **Keyword**:
+   - URL: `https://purushottamnardewad.com/atlas/health`
+   - Keyword: `"database":"ok"` with the quotes
+   - Start incident when the keyword does not exist
+   - Interval: 5 minutes, with your email ticked
+3. Test it. Stop Atlas (`~/atlas-live/stop.sh` on a Mac) and wait for the down email.
+   Start it again and wait for the up email.
+
 ## Running it from a Mac
 
 A Mac that stays on can be the server. Know two things first:
@@ -206,7 +222,8 @@ While the live copy runs, `make serve` in your working copy clashes on port 8000
 
 ## Checking things
 
-- **Health.** `/atlas/health` also needs the secret. Send the header from your monitor.
+- **Health.** `/atlas/health` through the Worker works without the secret. Called on the
+  tunnel's hostname directly it needs the `X-Atlas-Proxy` header like every other route.
 - **Spend.** In demo mode Atlas records each day's spend in the `spend` table:
   `docker compose exec db psql -U atlas -c "select * from spend order by day desc"`.
   On a Mac set up as above, add `-p atlas-live` after `docker compose`.
