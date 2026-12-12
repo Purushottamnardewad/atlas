@@ -15,13 +15,15 @@ visitor -> purushottamnardewad.com/atlas/...
 
 The server never opens a port. The tunnel connects out to Cloudflare. The tunnel's hostname
 is public. Atlas refuses any request without the secret. Visitors can't get around the
-Worker or the demo limits.
+Worker or the demo limits. When the server is down, the Worker shows an offline page in
+place of Cloudflare's error.
 
 ## What you need
 
 - The domain on Cloudflare (it already is)
-- A server that stays on, with Docker, Python 3.12, uv, Node 22 and git. 2 GB of RAM is
-  enough for the embedding model
+- A machine that stays on, with Docker, Python 3.12, uv, Node 22 and git. 2 GB of RAM is
+  enough for the embedding model. A Mac works too. See
+  [Running it from a Mac](#running-it-from-a-mac)
 - The Anthropic key from a separate workspace with a monthly spend limit
 
 ## 1. Set up Atlas on the server
@@ -56,6 +58,7 @@ carry the Worker's address in `CF-Connecting-IP`. The Worker copies the visitor'
 address into `X-Atlas-Visitor`. Only the Worker can reach the server.
 
 Start it with `make up`, `make migrate` and `make serve`. It listens on 127.0.0.1:8000.
+The database only listens on 127.0.0.1 too.
 
 ## 2. Create the tunnel
 
@@ -102,15 +105,91 @@ there if your names differ.
 
 Open `https://purushottamnardewad.com/atlas`. It redirects to `/atlas/` and loads the page.
 
+If the tunnel or the server is down, the Worker answers with a short offline page. The
+page's own requests get the same message as JSON. Errors from Atlas itself pass through
+as they are.
+
 ## 4. Link it from your portfolio
 
 Point the project card at `https://purushottamnardewad.com/atlas/`.
+
+## Running it from a Mac
+
+A Mac that stays on can be the server. Know two things first:
+
+- The site is down whenever the Mac sleeps or is off. Closing the lid puts it to sleep.
+- macOS doesn't let login items read Downloads, Desktop or Documents. Keep the live copy
+  somewhere else.
+
+Serve the site from its own copy of Atlas with its own database. Then nothing you try in
+your working copy reaches visitors.
+
+1. Clone Atlas into `~/atlas-live/app` and set it up there:
+
+   ```bash
+   mkdir -p ~/atlas-live
+   git clone https://github.com/Purushottamnardewad/atlas.git ~/atlas-live/app
+   cd ~/atlas-live/app
+   uv sync --extra local
+   (cd web && npm ci) && make web BASE=/atlas/
+   cp deploy/mac/*.sh ~/atlas-live/
+   ```
+
+   Put `ANTHROPIC_API_KEY` in `~/atlas-live/app/.env`.
+
+2. Put the other settings in `~/atlas-live/live.env`. They override `.env`. The last three
+   give the live copy its own database on port 5434:
+
+   ```
+   ATLAS_ANSWER_MODEL=claude-sonnet-5-5
+   ATLAS_DEMO=true
+   ATLAS_DAILY_BUDGET=1.0
+   ATLAS_BASE_PATH=/atlas
+   ATLAS_PROXY_SECRET=<the secret>
+   ATLAS_CLIENT_IP_HEADER=X-Atlas-Visitor
+   COMPOSE_PROJECT_NAME=atlas-live
+   ATLAS_DB_PORT=5434
+   ATLAS_DATABASE_URL=postgresql://atlas:atlas@localhost:5434/atlas
+   ```
+
+3. Start the live database and index the repos you want to show. To copy an index you
+   already have in a dev database instead, restore it before the first migrate:
+
+   ```bash
+   cd ~/atlas-live/app
+   set -a && . ~/atlas-live/live.env && set +a
+   make up
+   docker compose -p atlas exec -T db pg_dump -U atlas -Fc atlas \
+     | docker compose -p atlas-live exec -T db pg_restore -U atlas -d atlas --no-owner
+   ```
+
+4. Start it with `~/atlas-live/start.sh` and stop it with `~/atlas-live/stop.sh`. Start
+   brings up Docker, the database, the server and the tunnel. It keeps the Mac awake while
+   the server runs. It runs the tunnel itself. Skip `cloudflared service install`.
+
+5. To start it at every login:
+
+   ```bash
+   sed "s|__HOME__|$HOME|g" deploy/mac/local.atlas.live.plist \
+     > ~/Library/LaunchAgents/local.atlas.live.plist
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.atlas.live.plist
+   ```
+
+   It also runs once right away. Its output goes to `~/atlas-live/login.log`.
+
+6. To put new commits live, push them and run `~/atlas-live/update.sh`. It pulls, updates
+   the dependencies, rebuilds the UI and restarts. The site is down for about half a
+   minute.
+
+While the live copy runs, `make serve` in your working copy clashes on port 8000. Use
+`uv run atlas serve --port 8001` there.
 
 ## Checking things
 
 - **Health.** `/atlas/health` also needs the secret. Send the header from your monitor.
 - **Spend.** In demo mode Atlas records each day's spend in the `spend` table:
   `docker compose exec db psql -U atlas -c "select * from spend order by day desc"`.
+  On a Mac set up as above, add `-p atlas-live` after `docker compose`.
 - **Worker tests.** `npm test` in `deploy/cloudflare/` runs them without a Cloudflare
   account.
 
@@ -121,5 +200,4 @@ Point the project card at `https://purushottamnardewad.com/atlas/`.
 - **A page of your own under `/atlas` is hidden.** Both routes go to the Worker.
 - **Keep the secret out of git.** It lives in the server's `.env` and as a Wrangler secret.
   If it leaks, make a new one and update both places.
-- **Not covered yet:** Turnstile against scripted adds. Example questions for repos
-  other than Django are still to do.
+- **Not covered yet:** Turnstile against scripted adds.

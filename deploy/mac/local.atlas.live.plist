@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Starts Atlas at login. Install it with the sed line in deploy/README.md,
+     which puts your home folder in place of __HOME__ -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.atlas.live</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__HOME__/atlas-live/start.sh</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- start.sh leaves the server and the tunnel running in the background -->
+  <key>AbandonProcessGroup</key>
+  <true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/atlas-live/login.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/atlas-live/login.log</string>
+</dict>
+</plist>
