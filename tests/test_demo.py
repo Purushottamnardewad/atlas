@@ -142,6 +142,29 @@ def test_a_question_asked_again_is_answered_from_what_was_kept(demo_repo, test_d
     assert spent_today(db) == pytest.approx((100 * 2 + 10 * 10) / 1_000_000)
 
 
+def test_a_shared_link_shows_a_kept_answer_and_never_asks(demo_repo, test_db_url):
+    # one draft only: a second model call would fail the test
+    model = Scripted(tax_draft())
+    shared = {**KEYWORD, "kept_only": "true"}
+    with client_for(test_db_url, model, **DEMO) as client:
+        before = client.post("/repos/shop/ask/stream", params=shared, json=QUESTION)
+        client.post("/repos/shop/ask/stream", params=KEYWORD, json=QUESTION)
+        after = client.post("/repos/shop/ask/stream", params=shared, json=QUESTION)
+
+    assert before.status_code == 404 and "nobody has asked" in before.json()["detail"]
+    assert after.status_code == 200 and events_of(after.text)[-1][1]["saved"] is True
+    assert len(model.messages) == 1
+
+
+def test_a_shared_link_off_the_demo_never_asks(shop_repo, test_db_url):  # noqa: F811
+    model = Scripted()
+    with client_for(test_db_url, model) as client:
+        reply = client.post(
+            "/repos/shop/ask/stream", params={**KEYWORD, "kept_only": "true"}, json=QUESTION
+        )
+    assert reply.status_code == 404 and model.messages == []
+
+
 def test_a_kept_answer_replays_its_steps_over_the_set_time(monkeypatch):
     monkeypatch.setattr(app_module, "REPLAY_SECONDS", 0.3)
     kept = [("routed", {}), ("retrieved", {}), ("checked", {}), ("answer", {"saved": False})]

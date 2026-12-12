@@ -709,7 +709,11 @@ def create_app(
 
     @app.post("/repos/{repo}/ask/stream", responses=limited)
     def ask_stream(
-        request: Request, repo: str, body: out.AskIn, retriever: str = Query("hybrid")
+        request: Request,
+        repo: str,
+        body: out.AskIn,
+        retriever: str = Query("hybrid"),
+        kept_only: bool = Query(False),
     ) -> StreamingResponse:
         """The same answer as /ask, as server-sent events while it is being made.
 
@@ -723,6 +727,9 @@ def create_app(
         What the model writes is not streamed word by word. Until a draft has
         been through the checker nobody should be reading it, so the stream
         says what stage the answer is at and sends statements once they pass.
+
+        With `kept_only` only a kept answer is sent. Anything else is a 404 and
+        no model is asked. A shared link uses it, so opening one never costs.
         """
         # checked before the stream opens, so these come back as plain HTTP errors
         with pool.connection() as conn:
@@ -730,6 +737,8 @@ def create_app(
             kept = demo.saved(target.id, body.question, body.mode) if demo else None
             if kept:
                 return _replay(kept)
+            if kept_only:
+                raise HTTPException(404, "nobody has asked this yet")
             try:
                 answerer_for(conn, target, retriever)
             except ValueError as exc:

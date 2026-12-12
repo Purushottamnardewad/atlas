@@ -297,8 +297,11 @@ export async function ask(
   onEvent: (event: AskEvent) => void,
   signal?: AbortSignal,
   token?: string,
+  // only a kept answer, as for a shared link. the server asks no model and says 404 instead
+  keptOnly = false,
 ): Promise<void> {
-  const response = await request(url(`${repoPath(repo)}/ask/stream`, { retriever }), {
+  const params = { retriever, kept_only: keptOnly ? "true" : undefined };
+  const response = await request(url(`${repoPath(repo)}/ask/stream`, params), {
     method: "POST",
     headers: { "Content-Type": "application/json", ...withToken(token) },
     body: JSON.stringify({ question, mode }),

@@ -840,6 +840,22 @@ details > :last-child:not(summary) {
   min-height: 2.5rem;
 }
 
+/* on a narrow screen the buttons go under the text, not beside it */
+.usage {
+  flex-wrap: wrap;
+}
+
+.usage > span:first-child {
+  flex: 1 1 16rem;
+}
+
+.usage .copies {
+  display: flex;
+  flex: none;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
 .usage .copy {
   flex: none;
   color: var(--text);

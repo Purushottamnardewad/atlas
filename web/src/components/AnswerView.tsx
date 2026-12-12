@@ -19,9 +19,11 @@ interface Props {
   onOpen: (place: Place) => void;
   // ask again about one of the symbols an ambiguous name could have meant
   onPick: (symbol: Sym) => void;
+  // a link that opens this answer again, for anyone
+  link?: string;
 }
 
-export function AnswerView({ answer, onOpen, onPick }: Props) {
+export function AnswerView({ answer, onOpen, onPick, link }: Props) {
   const answered = answer.status === "answered";
   return (
     <div className="answer">
@@ -112,7 +114,10 @@ export function AnswerView({ answer, onOpen, onPick }: Props) {
 
       <div className="usage muted small">
         <span>{usage(answer)}</span>
-        {answered && <CopyButton text={answerText(answer)} label="Copy answer" />}
+        <span className="copies">
+          {link && <CopyButton text={link} label="Copy link" />}
+          {answered && <CopyButton text={answerText(answer)} label="Copy answer" />}
+        </span>
       </div>
     </div>
   );

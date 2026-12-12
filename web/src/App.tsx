@@ -19,6 +19,7 @@ import { SearchView } from "./components/SearchView";
 import { SourcePanel } from "./components/SourcePanel";
 import { ThemeSwitch } from "./components/ThemeSwitch";
 import { count } from "./format";
+import { forgetShared, readShared } from "./share";
 
 const TABS = [
   { id: "ask", label: "Ask" },
@@ -34,7 +35,9 @@ const POLL = 700;
 export function App() {
   const [repos, setRepos] = useState<Repo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [chosen, setChosen] = useState<string | null>(() => localStorage.getItem(REMEMBERED));
+  // a link to one answer picks its repo and is read once
+  const [shared, setShared] = useState(() => readShared());
+  const [chosen, setChosen] = useState<string | null>(() => shared?.repo ?? localStorage.getItem(REMEMBERED));
   const [tab, setTab] = useState<Tab>("ask");
   const [place, setPlace] = useState<Place | null>(null);
   const [managing, setManaging] = useState(false);
@@ -63,6 +66,7 @@ export function App() {
   }
 
   useEffect(() => {
+    forgetShared();
     const stop = new AbortController();
     reload(stop.signal);
     readLimits(stop.signal);
@@ -99,6 +103,11 @@ export function App() {
   }
 
   const repo = repos?.find((r) => r.name === chosen) ?? repos?.[0] ?? null;
+
+  // a link to a repo this site does not have opens nothing
+  useEffect(() => {
+    if (shared && repos && !repos.some((r) => r.name === shared.repo)) setShared(null);
+  }, [shared, repos]);
 
   // what was clicked to open the source panel, so the keyboard can go back to it
   const opener = useRef<HTMLElement | null>(null);
@@ -246,7 +255,14 @@ export function App() {
               </nav>
               {/* all three stay mounted so switching tabs does not throw away a paid answer */}
               <section hidden={tab !== "ask"}>
-                <AskView repo={repo} onOpen={show} limits={limits} onAsked={() => readLimits()} />
+                <AskView
+                  repo={repo}
+                  onOpen={show}
+                  limits={limits}
+                  onAsked={() => readLimits()}
+                  shared={shared?.repo === repo.name ? shared : null}
+                  onShared={() => setShared(null)}
+                />
               </section>
               <section hidden={tab !== "search"}>
                 <SearchView repo={repo} onOpen={show} />

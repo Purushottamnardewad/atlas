@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Answer, Job, Limits, Repo } from "./api";
 import { App } from "./App";
+import { readShared } from "./share";
 
 const repo: Repo = {
   name: "django",
@@ -116,6 +117,7 @@ beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
 });
 
 test("asks, shows the stages, and opens the cited lines", async () => {
@@ -680,4 +682,58 @@ test("without Turnstile no token is sent", async () => {
 
   const sent = calls.find((c) => c.url.pathname.endsWith("/ask/stream"));
   expect(new Headers(sent?.init?.headers).get("X-Turnstile-Token")).toBeNull();
+});
+
+const streams = (calls: { url: URL; init?: RequestInit }[]) => calls.filter((c) => c.url.pathname.endsWith("/ask/stream"));
+
+test("a shared link shows the kept answer without asking anew, then leaves the address", async () => {
+  window.history.replaceState(null, "", "/?repo=django&q=Where+is+the+session+cookie+set%3F");
+  const calls = serve((url) =>
+    url.pathname.endsWith("/ask/stream") ? events(["answer", { ...answer, saved: true }]) : undefined,
+  );
+  render(<App />);
+
+  await screen.findByText(/sets the cookie/);
+  const sent = streams(calls);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.url.searchParams.get("kept_only")).toBe("true");
+  expect(new Headers(sent[0]?.init?.headers).get("X-Turnstile-Token")).toBeNull();
+  expect(JSON.parse(String(sent[0]?.init?.body))).toEqual({ question: "Where is the session cookie set?", mode: "auto" });
+  expect(window.location.search).toBe("");
+});
+
+test("a shared link to a question nobody has asked waits in the box", async () => {
+  window.history.replaceState(null, "", "/?repo=django&q=How+are+signals+sent%3F&mode=search");
+  const calls = serve((url) =>
+    url.pathname.endsWith("/ask/stream") ? json({ detail: "nobody has asked this yet" }, 404) : undefined,
+  );
+  render(<App />);
+
+  expect(await screen.findByText("Nobody has asked this yet. Press Ask to ask it.")).toBeTruthy();
+  expect((screen.getByLabelText("Question") as HTMLTextAreaElement).value).toBe("How are signals sent?");
+  expect((screen.getByLabelText(/Treat as/) as HTMLSelectElement).value).toBe("search");
+  expect(streams(calls)).toHaveLength(1);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a shared link to a repo this site does not have opens nothing", async () => {
+  window.history.replaceState(null, "", "/?repo=flask&q=Where+are+routes+matched%3F");
+  const calls = serve();
+  render(<App />);
+
+  await screen.findByLabelText("Question");
+  expect((screen.getByLabelText("Question") as HTMLTextAreaElement).value).toBe("");
+  expect(streams(calls)).toHaveLength(0);
+});
+
+test("an answer copies as a link that opens it again", async () => {
+  const user = userEvent.setup();
+  serve(answered);
+  render(<App />);
+
+  await user.type(await screen.findByLabelText("Question"), "Where is the session cookie set?{Enter}");
+  await user.click(await screen.findByRole("button", { name: "Copy link" }));
+
+  const link = new URL(await navigator.clipboard.readText());
+  expect(readShared(link.search)).toEqual({ repo: "django", question: "Where is the session cookie set?", mode: "auto" });
 });

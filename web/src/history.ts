@@ -2,7 +2,7 @@
 // can be shown again for nothing. Nothing leaves the machine: this is the
 // page's own localStorage.
 
-import type { Answer } from "./api";
+import type { Answer, Mode } from "./api";
 
 export interface Saved {
   id: string;
@@ -13,6 +13,8 @@ export interface Saved {
   // when it was answered, in milliseconds
   at: number;
   answer: Answer;
+  // what it was asked as, so a link to it asks the same. older entries have none
+  mode?: Mode;
 }
 
 const KEY = "atlas.history";
@@ -30,8 +32,15 @@ export function load(): Saved[] {
 }
 
 /** Keep an answer, newest first. The same question asked again replaces the old one. */
-export function keep(list: Saved[], repo: string, commit: string | null, answer: Answer, at = Date.now()): Saved[] {
-  const entry: Saved = { id: `${at}-${Math.random().toString(36).slice(2, 8)}`, repo, commit, at, answer };
+export function keep(
+  list: Saved[],
+  repo: string,
+  commit: string | null,
+  answer: Answer,
+  at = Date.now(),
+  mode: Mode = "auto",
+): Saved[] {
+  const entry: Saved = { id: `${at}-${Math.random().toString(36).slice(2, 8)}`, repo, commit, at, answer, mode };
   const others = list.filter((e) => !(e.repo === repo && e.answer.question === answer.question));
   return write([entry, ...others].slice(0, KEEP));
 }

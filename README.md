@@ -105,6 +105,10 @@ The page has three tabs:
 Click any `file:line` to open those lines in a side panel. It shows the indexed text the
 citation was checked against.
 
+**Copy link** under an answer gives a link that opens it again. On a demo server a kept
+answer plays back for free. A question nobody has asked yet waits in the box until the
+reader presses Ask. Opening a link never calls the model.
+
 The **+** next to the repository menu adds a repository from a folder path or a git URL.
 Atlas indexes and embeds it in the background and shows progress with a Stop button. You
 can refresh or remove repositories from the same place. None of this calls the Claude API.

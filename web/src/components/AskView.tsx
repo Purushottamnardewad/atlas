@@ -4,6 +4,7 @@ import { idle, reduce } from "../askState";
 import { examplesFor } from "../examples";
 import { when } from "../format";
 import { forget, keep, load, type Saved } from "../history";
+import { linkTo, type Shared } from "../share";
 import { personToken, TokenError } from "../turnstile";
 import { AnswerView } from "./AnswerView";
 import { History } from "./History";
@@ -16,12 +17,20 @@ interface Props {
   limits?: Limits | null;
   // after each question, so the count of questions left can be read again
   onAsked?: () => void;
+  // a link to one answer. shown if the server kept it, never asked anew
+  shared?: Shared | null;
+  // the link has been taken up
+  onShared?: () => void;
 }
 
-export function AskView({ repo, onOpen, limits = null, onAsked }: Props) {
+export function AskView({ repo, onOpen, limits = null, onAsked, shared = null, onShared }: Props) {
   const [question, setQuestion] = useState("");
   const [mode, setMode] = useState<Mode>("auto");
   const [state, dispatch] = useReducer(reduce, idle);
+  // what the answer on screen was asked as, for its link
+  const [askedAs, setAskedAs] = useState<Mode>("auto");
+  // a shared link to a question nobody has asked yet
+  const [unasked, setUnasked] = useState(false);
   const running = useRef<AbortController | null>(null);
   const [history, setHistory] = useState<Saved[]>(load);
   const earlier = history.filter((entry) => entry.repo === repo.name);
@@ -32,20 +41,24 @@ export function AskView({ repo, onOpen, limits = null, onAsked }: Props) {
     running.current?.abort();
     const last = load().find((entry) => entry.repo === repo.name);
     dispatch(last ? { type: "restore", entry: last } : { type: "reset" });
+    setAskedAs(last?.mode ?? "auto");
+    setUnasked(false);
   }, [repo.name]);
   useEffect(() => () => running.current?.abort(), []);
 
-  async function send(text: string, how: Mode) {
+  async function send(text: string, how: Mode, keptOnly = false) {
     const asked = text.trim();
     if (!asked) return;
     running.current?.abort();
     const stop = new AbortController();
     running.current = stop;
+    setAskedAs(how);
+    setUnasked(false);
     dispatch({ type: "start", question: asked });
     try {
-      // with Turnstile on, each question carries a fresh token
+      // with Turnstile on, each question carries a fresh token. a kept answer needs none
       const key = limits?.turnstile_site_key;
-      const token = key ? await personToken(key) : undefined;
+      const token = key && !keptOnly ? await personToken(key) : undefined;
       if (stop.signal.aborted) return;
       await ask(
         repo.name,
@@ -55,13 +68,20 @@ export function AskView({ repo, onOpen, limits = null, onAsked }: Props) {
         (event) => {
           dispatch(event);
           // kept the moment it arrives, since it has been paid for
-          if (event.type === "answer") setHistory(keep(load(), repo.name, repo.commit, event.answer));
+          if (event.type === "answer") setHistory(keep(load(), repo.name, repo.commit, event.answer, Date.now(), how));
         },
         stop.signal,
         token,
+        keptOnly,
       );
     } catch (error) {
       if (stop.signal.aborted) return;
+      // a link to a question with no kept answer: it waits in the box for the reader
+      if (keptOnly && error instanceof ApiError && error.status === 404) {
+        dispatch({ type: "reset" });
+        setUnasked(true);
+        return;
+      }
       const detail =
         error instanceof ApiError || error instanceof TokenError ? error.message : "something went wrong in the page";
       dispatch({ type: "failed", detail });
@@ -81,9 +101,21 @@ export function AskView({ repo, onOpen, limits = null, onAsked }: Props) {
     void send(question, mode);
   }
 
+  // a shared link: its answer if one was kept, never a new question.
+  // after the effect above, so it wins over the last answer on show
+  useEffect(() => {
+    if (!shared) return;
+    onShared?.();
+    setQuestion(shared.question);
+    setMode(shared.mode);
+    void send(shared.question, shared.mode, true);
+  }, [shared]);
+
   function reopen(entry: Saved) {
     running.current?.abort();
     dispatch({ type: "restore", entry });
+    setAskedAs(entry.mode ?? "auto");
+    setUnasked(false);
     // as after asking it: the box holds the question on screen, not another one
     setQuestion(entry.answer.question);
   }
@@ -132,6 +164,8 @@ export function AskView({ repo, onOpen, limits = null, onAsked }: Props) {
         </div>
       </form>
 
+      {unasked && <p className="unasked muted small">Nobody has asked this yet. Press Ask to ask it.</p>}
+
       <History
         entries={earlier}
         current={state.answer && !state.running ? state.question : null}
@@ -166,7 +200,14 @@ export function AskView({ repo, onOpen, limits = null, onAsked }: Props) {
           {state.error}
         </p>
       )}
-      {state.answer && <AnswerView answer={state.answer} onOpen={onOpen} onPick={pick} />}
+      {state.answer && (
+        <AnswerView
+          answer={state.answer}
+          onOpen={onOpen}
+          onPick={pick}
+          link={state.running ? undefined : linkTo(repo.name, state.answer.question, askedAs)}
+        />
+      )}
     </div>
   );
 }
