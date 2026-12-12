@@ -45,6 +45,9 @@ from atlas.retrieval.text import is_test_path
 MAX_SOURCE_LINES = 400
 # seconds between looks at whether a stream has an event to send or a reader left
 STREAM_POLL = 0.05
+# seconds a kept answer takes to replay, spread over its steps so they tick
+# by one at a time as they did when it was made
+REPLAY_SECONDS = 2.0
 # stops nginx and friends from holding events back
 STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
@@ -808,8 +811,12 @@ def _sse(name: str, data: dict) -> str:
 def _replay(events: list[tuple[str, dict]]) -> StreamingResponse:
     """A kept answer, sent the way it was first sent. No model is called."""
 
+    pause = REPLAY_SECONDS / max(len(events) - 1, 1)
+
     async def stream() -> AsyncIterator[str]:
-        for name, data in events:
+        for i, (name, data) in enumerate(events):
+            if i:
+                await asyncio.sleep(pause)
             yield _sse(name, {**data, "saved": True} if name == "answer" else data)
 
     return StreamingResponse(stream(), media_type="text/event-stream", headers=STREAM_HEADERS)

@@ -1,7 +1,10 @@
+import asyncio
+import time
 from datetime import UTC, datetime
 
 import pytest
 
+from atlas.api import app as app_module
 from atlas.api.limits import Demo, OverLimit, Visitors, _key
 from atlas.config import Settings
 from test_answer import PRICING, Scripted, claim, draft
@@ -137,6 +140,21 @@ def test_a_question_asked_again_is_answered_from_what_was_kept(demo_repo, test_d
     assert plain.status_code == 200 and plain.json()["saved"] is True
     # what the one model call cost: 100 tokens in and 10 out at Sonnet's price
     assert spent_today(db) == pytest.approx((100 * 2 + 10 * 10) / 1_000_000)
+
+
+def test_a_kept_answer_replays_its_steps_over_the_set_time(monkeypatch):
+    monkeypatch.setattr(app_module, "REPLAY_SECONDS", 0.3)
+    kept = [("routed", {}), ("retrieved", {}), ("checked", {}), ("answer", {"saved": False})]
+
+    async def read() -> tuple[list[str], float]:
+        start = time.monotonic()
+        chunks = [chunk async for chunk in app_module._replay(kept).body_iterator]
+        return chunks, time.monotonic() - start
+
+    chunks, took = asyncio.run(read())
+    assert [c.split("\n")[0] for c in chunks] == [f"event: {n}" for n, _ in kept]
+    assert '"saved": true' in chunks[-1]
+    assert 0.3 <= took < 1.0
 
 
 @pytestmark_db

@@ -5,10 +5,17 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
+from atlas.api import app as app_module
 from atlas.config import get_settings
 from atlas.db import migrate
 
 TEST_DB = "atlas_test"
+
+
+@pytest.fixture(autouse=True)
+def instant_replay(monkeypatch):
+    """Kept answers replay at once in tests. The pause is only for people."""
+    monkeypatch.setattr(app_module, "REPLAY_SECONDS", 0)
 
 
 @pytest.fixture(scope="session")
