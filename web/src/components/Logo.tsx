@@ -13,8 +13,8 @@ export function Logo() {
           <stop offset="1" stopColor="#6b5a3a" stopOpacity="0.35" />
         </linearGradient>
         <linearGradient id="logo-ink" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#34405e" />
-          <stop offset="1" stopColor="#111a2e" />
+          <stop offset="0" stopColor="#45453f" />
+          <stop offset="1" stopColor="#1c1c1a" />
         </linearGradient>
         <radialGradient id="logo-brass" cx="0.35" cy="0.3" r="0.8">
           <stop offset="0" stopColor="#ffe29a" />
@@ -39,7 +39,7 @@ export function Logo() {
       <rect x="0.3" y="0.3" width="31.4" height="31.4" rx="7.3" fill="none" stroke="url(#logo-edge)" strokeWidth="0.6" />
 
       {/* the arc the dividers have drawn, running a little past each leg */}
-      <path d="M7.2 18.3Q16 24.2 24.8 18.3" fill="none" stroke="#0a72f0" strokeWidth="1.7" strokeLinecap="round" />
+      <path d="M7.2 18.3Q16 24.2 24.8 18.3" fill="none" stroke="#2d7e3a" strokeWidth="1.7" strokeLinecap="round" />
 
       <g filter="url(#logo-lift)">
         {/* two legs, broad at the hinge and fine at the points */}

@@ -17,6 +17,7 @@ import { Logo } from "./components/Logo";
 import { RepoSheet } from "./components/RepoSheet";
 import { SearchView } from "./components/SearchView";
 import { SourcePanel } from "./components/SourcePanel";
+import { ThemeSwitch } from "./components/ThemeSwitch";
 import { count } from "./format";
 
 const TABS = [
@@ -191,6 +192,7 @@ export function App() {
                 )}
               </div>
             )}
+            <ThemeSwitch />
           </header>
 
           {error && (

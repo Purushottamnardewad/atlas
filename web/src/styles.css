@@ -1,60 +1,68 @@
 /*
-  Colours follow the macOS system palette and switch with the system setting.
+  Warm paper, charcoal ink and one green for what has been checked. Flat
+  surfaces with hairline edges. Colours follow the system setting until the
+  reader picks light or dark with the switch in the toolbar.
   Sizes are in rem so the page scales with the reader's text size.
 */
 :root {
+  /* each colour is light-dark(light, dark). the system picks one, or the
+     switch in the toolbar does once the reader has used it */
   color-scheme: light dark;
 
-  --bg: #f5f5f7;
-  --card: #ffffff;
-  --editor: #ffffff;
-  --text: #1d1d1f;
-  --muted: #6e6e73;
-  --faint: #8e8e93;
-  --line: rgba(0, 0, 0, 0.1);
-  --fill: rgba(120, 120, 128, 0.12);
-  --fill-strong: rgba(120, 120, 128, 0.2);
-  --segment: #ffffff;
+  --bg: light-dark(#fcfbf8, #1a1a18);
+  --card: light-dark(#ffffff, #22221f);
+  --editor: light-dark(#ffffff, #1e1e1c);
+  --text: light-dark(#2b2b28, #f1f0ea);
+  --muted: light-dark(#6f6e68, #a3a29a);
+  --faint: light-dark(#9a9891, #7d7c75);
+  --line: light-dark(#e7e5e0, #34332f);
+  --fill: light-dark(rgba(43, 43, 40, 0.05), rgba(241, 240, 234, 0.06));
+  --fill-strong: light-dark(rgba(43, 43, 40, 0.1), rgba(241, 240, 234, 0.11));
+  --segment: light-dark(#ffffff, #34332f);
 
-  --accent: #0071e3;
-  --accent-pressed: #0062c4;
-  --accent-text: #0066cc;
-  --accent-soft: rgba(0, 113, 227, 0.1);
-  --accent-soft-strong: rgba(0, 113, 227, 0.17);
-  --ring: rgba(0, 113, 227, 0.32);
-  --on-accent: #ffffff;
+  /* the filled button is charcoal. green marks links, citations and focus */
+  --accent: light-dark(#2b2b28, #f1f0ea);
+  --accent-pressed: light-dark(#1c1c1a, #dcdbd4);
+  --accent-hover: light-dark(#3d3d39, #ffffff);
+  --accent-text: light-dark(#2d6f38, #85c792);
+  --accent-soft: light-dark(rgba(45, 126, 58, 0.08), rgba(133, 199, 146, 0.12));
+  --accent-soft-strong: light-dark(rgba(45, 126, 58, 0.15), rgba(133, 199, 146, 0.2));
+  --ring: light-dark(rgba(45, 126, 58, 0.28), rgba(133, 199, 146, 0.4));
+  /* a focused field gets a single darker hairline, no glow */
+  --focus: light-dark(#a3a697, #63675c);
+  --on-accent: light-dark(#fcfbf8, #1a1a18);
 
-  --good: #248a3d;
-  --warn: #b25000;
-  --warn-soft: rgba(255, 149, 0, 0.13);
-  --bad: #d70015;
-  --bad-soft: rgba(255, 59, 48, 0.1);
-  --cited: #fff6cf;
-  --cited-edge: #f5c400;
+  --good: light-dark(#2d7e3a, #7cc48a);
+  --warn: light-dark(#9a5b00, #e0a64a);
+  --warn-soft: light-dark(rgba(214, 140, 20, 0.12), rgba(224, 166, 74, 0.14));
+  --bad: light-dark(#c22b1f, #f07b6f);
+  --bad-soft: light-dark(rgba(194, 43, 31, 0.08), rgba(240, 123, 111, 0.13));
+  --cited: light-dark(#fbf4d9, #38321d);
+  --cited-edge: light-dark(#d9b23f, #d9b23f);
 
   /* code colours, from Xcode's default light theme */
-  --syn-keyword: #9b2393;
-  --syn-string: #c41a16;
-  --syn-comment: #5d6c79;
-  --syn-number: #1c00cf;
-  --syn-type: #3900a0;
-  --syn-typedecl: #0b4f79;
-  --syn-decl: #0f68a0;
-  --syn-builtin: #326d74;
-  --syn-attr: #815f03;
+  --syn-keyword: light-dark(#9b2393, #fc5fa3);
+  --syn-string: light-dark(#c41a16, #fc6a5d);
+  --syn-comment: light-dark(#5d6c79, #8a96a3);
+  --syn-number: light-dark(#1c00cf, #d0bf69);
+  --syn-type: light-dark(#3900a0, #d0a8ff);
+  --syn-typedecl: light-dark(#0b4f79, #5dd8ff);
+  --syn-decl: light-dark(#0f68a0, #41a1c0);
+  --syn-builtin: light-dark(#326d74, #67b7a4);
+  --syn-attr: light-dark(#815f03, #e0a26f);
 
-  /* three layers: an edge, a contact shadow and a soft one from further off */
-  --shadow-card: 0 0 0 0.5px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.06);
-  --glow: rgba(0, 113, 227, 0.08);
-  --shadow-control: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.12);
-  --bar: rgba(245, 245, 247, 0.8);
-  --bar-editor: rgba(255, 255, 255, 0.78);
+  /* surfaces are drawn with a hairline, not lifted with a shadow */
+  --shadow-card: 0 0 0 1px var(--line);
+  --shadow-control: 0 0 0 1px var(--line);
+  --bar: light-dark(rgba(252, 251, 248, 0.82), rgba(26, 26, 24, 0.82));
+  --bar-editor: light-dark(rgba(255, 255, 255, 0.8), rgba(30, 30, 28, 0.8));
 
   --radius: 10px;
-  --radius-card: 14px;
+  --radius-card: 20px;
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
 
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif;
+  --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
   --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 
   font-family: var(--sans);
@@ -64,55 +72,14 @@
   -webkit-text-size-adjust: 100%;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161618;
-    --card: #232326;
-    --editor: #1f1f24;
-    --text: #f5f5f7;
-    --muted: #a1a1a6;
-    --faint: #7c7c82;
-    --line: rgba(255, 255, 255, 0.12);
-    --fill: rgba(120, 120, 128, 0.24);
-    --fill-strong: rgba(120, 120, 128, 0.36);
-    --segment: #636366;
-
-    --accent: #0a84ff;
-    --accent-pressed: #339cff;
-    --accent-text: #4aa3ff;
-    --accent-soft: rgba(10, 132, 255, 0.18);
-    --accent-soft-strong: rgba(10, 132, 255, 0.28);
-    --ring: rgba(10, 132, 255, 0.45);
-
-    --good: #30d158;
-    --warn: #ff9f0a;
-    --warn-soft: rgba(255, 159, 10, 0.14);
-    --bad: #ff6961;
-    --bad-soft: rgba(255, 69, 58, 0.16);
-    --cited: #39331c;
-    --cited-edge: #ffd60a;
-
-    /* Xcode's default dark theme, comments a little lighter to read on this panel */
-    --syn-keyword: #fc5fa3;
-    --syn-string: #fc6a5d;
-    --syn-comment: #8a96a3;
-    --syn-number: #d0bf69;
-    --syn-type: #d0a8ff;
-    --syn-typedecl: #5dd8ff;
-    --syn-decl: #41a1c0;
-    --syn-builtin: #67b7a4;
-    --syn-attr: #e0a26f;
-
-    /* in the dark a surface is lit from above: a bright top edge does what a shadow cannot */
-    --shadow-card:
-      inset 0 0.5px 0 rgba(255, 255, 255, 0.14), 0 0 0 0.5px rgba(255, 255, 255, 0.08),
-      0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.3);
-    --glow: rgba(10, 132, 255, 0.15);
-    --shadow-control: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 2px rgba(0, 0, 0, 0.4);
-    --bar: rgba(22, 22, 24, 0.8);
-    --bar-editor: rgba(31, 31, 36, 0.78);
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
 }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
 
 * {
   box-sizing: border-box;
@@ -180,11 +147,12 @@ h1 {
 }
 
 h2.asked {
-  font-size: 1.4rem;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.024em;
-  margin: 2rem 0 0.9rem;
+  font-family: var(--serif);
+  font-size: 2rem;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  margin: 2.2rem 0 1rem;
   text-wrap: balance;
 }
 
@@ -196,11 +164,12 @@ h4 {
 }
 
 h4 {
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  font-weight: 400;
+  letter-spacing: 0.01em;
   color: var(--muted);
-  margin: 1.2rem 0 0.45rem 0.9rem;
+  margin: 1.4rem 0 0.5rem 0.9rem;
 }
 
 h4 .muted {
@@ -278,6 +247,8 @@ pre,
 }
 
 .repo .small {
+  font-family: var(--mono);
+  font-size: 0.76rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -335,17 +306,15 @@ select {
 }
 
 :focus-visible {
-  outline: 3px solid var(--ring);
-  outline-offset: 1px;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 input:not([type="checkbox"]):focus-visible,
 textarea:focus-visible,
 select:focus-visible {
   outline: none;
-  box-shadow:
-    inset 0 0 0 1px var(--accent),
-    0 0 0 3.5px var(--ring);
+  box-shadow: inset 0 0 0 1px var(--focus);
 }
 
 input[type="checkbox"] {
@@ -374,9 +343,8 @@ button:active:not(:disabled) {
 button[type="submit"] {
   background: var(--accent);
   color: var(--on-accent);
-  padding: 0.5rem 1.15rem;
-  font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  padding: 0.55rem 1.2rem;
+  font-weight: 500;
 }
 
 button[type="submit"]:active:not(:disabled) {
@@ -409,25 +377,24 @@ button.more:hover {
   display: inline-grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
-  padding: 2px;
-  margin-bottom: 1.15rem;
+  padding: 3px;
+  margin-bottom: 1.25rem;
   background: var(--fill);
-  border-radius: 9px;
+  border-radius: 12px;
 }
 
 /* the raised segment slides to the chosen tab */
 .tabs .thumb {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
-  left: 2px;
-  width: calc((100% - 4px) / var(--count));
-  border-radius: 7px;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / var(--count));
+  border-radius: 9px;
   background: var(--segment);
   box-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.04),
-    0 1px 1px rgba(0, 0, 0, 0.06),
-    0 3px 8px rgba(0, 0, 0, 0.1);
+    0 0 0 1px light-dark(var(--line), rgba(241, 240, 234, 0.08)),
+    0 1px 2px light-dark(rgba(43, 43, 40, 0.06), transparent);
   transform: translateX(calc(var(--at) * 100%));
   transition: transform 0.36s var(--ease);
 }
@@ -436,8 +403,8 @@ button.more:hover {
   position: relative;
   z-index: 1;
   background: none;
-  padding: 0.28rem 1.1rem;
-  border-radius: 7px;
+  padding: 0.34rem 1.2rem;
+  border-radius: 9px;
   font-size: 0.87rem;
   font-weight: 500;
   color: var(--muted);
@@ -462,10 +429,7 @@ button.more:hover {
 }
 
 .ask:focus-within {
-  box-shadow:
-    0 0 0 1px var(--accent),
-    0 0 0 4px var(--ring),
-    0 4px 14px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 0 0 1px var(--focus);
 }
 
 .ask textarea,
@@ -502,7 +466,6 @@ button.more:hover {
 
 .ask-controls button {
   margin-left: auto;
-  border-radius: 999px;
 }
 
 /* stop takes the place of ask while a question is out, at the same size */
@@ -528,6 +491,8 @@ button.stop::before {
   order: 1;
   flex-basis: 100%;
   font-size: 0.8rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--line);
 }
 
 .line {
@@ -544,9 +509,7 @@ button.stop::before {
 }
 
 .line input:focus-visible {
-  box-shadow:
-    0 0 0 1px var(--accent),
-    0 0 0 4px var(--ring);
+  box-shadow: 0 0 0 1px var(--focus);
 }
 
 .line select {
@@ -765,9 +728,10 @@ code.unbacked {
 
 .citation {
   background: var(--accent-soft);
-  padding: 0.2rem 0.6rem;
+  padding: 0.2rem 0.65rem;
   border-radius: 999px;
   line-height: 1.35;
+  font-size: 0.8em;
 }
 
 .citation:hover {
@@ -862,6 +826,8 @@ details > :last-child:not(summary) {
   border-top: 1px solid var(--line);
   padding-top: 0.75rem;
   margin: 1.25rem 0 0;
+  font-family: var(--mono);
+  font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
   display: flex;
   align-items: center;
@@ -873,6 +839,7 @@ details > :last-child:not(summary) {
 .usage .copy {
   flex: none;
   color: var(--text);
+  font-family: var(--sans);
   font-size: 0.8rem;
   min-width: 6.6rem;
 }
@@ -963,13 +930,11 @@ button.copy.copied {
 
 .kind {
   color: var(--muted);
-  background: var(--fill);
-  border-radius: 5px;
-  padding: 0.08rem 0.38rem;
-  font-size: 0.68rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  padding: 0.06rem 0.4rem;
+  font-family: var(--mono);
+  font-size: 0.7rem;
   white-space: nowrap;
 }
 
@@ -1241,10 +1206,8 @@ button.primary,
 button.open {
   background: var(--accent);
   color: var(--on-accent);
-  padding: 0.5rem 1.15rem;
-  font-weight: 600;
-  border-radius: 999px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  padding: 0.55rem 1.2rem;
+  font-weight: 500;
 }
 
 button.primary:active:not(:disabled),
@@ -1255,10 +1218,9 @@ button.open:active:not(:disabled) {
 button.danger {
   background: var(--bad);
   color: #fff;
-  padding: 0.32rem 0.8rem;
-  border-radius: 999px;
+  padding: 0.36rem 0.85rem;
   font-size: 0.85rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 button.danger-text {
@@ -1275,9 +1237,12 @@ button.danger-text {
 }
 
 .empty h2 {
-  font-size: 1.4rem;
+  font-family: var(--serif);
+  font-size: 2.2rem;
+  font-weight: 400;
+  line-height: 1.1;
   letter-spacing: -0.02em;
-  margin: 0 0 0.4rem;
+  margin: 0 0 0.6rem;
 }
 
 .empty p {
@@ -1293,18 +1258,17 @@ button.danger-text {
   place-items: start center;
   padding: 6vh 1rem 1rem;
   overflow-y: auto;
-  background: rgba(0, 0, 0, 0.22);
+  background: light-dark(rgba(43, 43, 40, 0.18), rgba(0, 0, 0, 0.45));
   animation: fade 0.2s ease-out;
 }
 
 .sheet {
   width: min(40rem, 100%);
   background: var(--card);
-  border-radius: 18px;
+  border-radius: 24px;
   box-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.12),
-    0 10px 30px rgba(0, 0, 0, 0.18),
-    0 30px 80px rgba(0, 0, 0, 0.18);
+    0 0 0 1px var(--line),
+    0 24px 64px light-dark(rgba(43, 43, 40, 0.16), rgba(0, 0, 0, 0.5));
   padding: 0.4rem 1.4rem 1.4rem;
   animation: sheet-in 0.32s var(--ease);
 }
@@ -1325,8 +1289,10 @@ button.danger-text {
 
 .sheet > header h2 {
   margin: 0;
-  font-size: 1.15rem;
-  letter-spacing: -0.015em;
+  font-family: var(--serif);
+  font-size: 1.6rem;
+  font-weight: 400;
+  letter-spacing: -0.02em;
 }
 
 .sheet h3 {
@@ -1376,7 +1342,7 @@ button.danger-text {
 
 .job {
   background: var(--fill);
-  border-radius: var(--radius-card);
+  border-radius: 14px;
   padding: 0.2rem 1rem 0.9rem;
   margin-top: 0.4rem;
 }
@@ -1474,60 +1440,32 @@ button.danger-text {
   margin: 0.4rem 0 0;
 }
 
-@media (prefers-color-scheme: dark) {
-  .sheet-backdrop {
-    background: rgba(0, 0, 0, 0.45);
-  }
 
-  .sheet {
-    background: #232328;
-  }
-}
+/* ---------- finish ---------- */
 
-/* ---------- depth and finish ---------- */
-
-/* a faint wash of the accent behind the top of the page, for the surfaces to sit on.
-   only where the toolbar can clear itself at the top, or it would show as a band */
-@supports (animation-timeline: scroll()) {
-  body {
-    background:
-      radial-gradient(64rem 30rem at 50% -11rem, var(--glow), transparent 72%) fixed,
-      var(--bg);
-  }
-}
-
-/* the one filled button on a screen: lit from above, with a little of its colour under it */
-button[type="submit"],
-button.primary,
-button.open {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, white), var(--accent));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 1px 2px rgba(0, 0, 0, 0.16),
-    0 4px 14px var(--accent-soft-strong);
-  transition:
-    transform 0.1s ease-out,
-    filter 0.15s ease-out,
-    box-shadow 0.15s ease-out;
-}
-
+/* the one filled button on a screen: flat, a shade lighter under the pointer */
 button[type="submit"]:hover:not(:disabled),
 button.primary:hover:not(:disabled),
 button.open:hover:not(:disabled) {
-  filter: brightness(1.07);
+  background: var(--accent-hover);
 }
 
-/* not yet usable is a quiet grey, not a washed-out blue */
+button[type="submit"]:active:not(:disabled),
+button.primary:active:not(:disabled),
+button.open:active:not(:disabled) {
+  background: var(--accent-pressed);
+}
+
+/* not yet usable is a quiet fill, not a faded charcoal */
 button[type="submit"]:disabled,
 button.primary:disabled,
 button.open:disabled {
   opacity: 1;
   background: var(--fill-strong);
   color: var(--faint);
-  box-shadow: none;
 }
 
-/* suggestions and the add button are small raised controls, like the menu beside them */
+/* suggestions and the add button: outlined, like the menu beside them */
 .examples .quiet,
 .repo .glyph {
   background: var(--card);
@@ -1535,22 +1473,18 @@ button.open:disabled {
 }
 
 .examples .quiet {
-  padding: 0.4rem 0.9rem;
+  padding: 0.42rem 0.95rem;
+  font-weight: 400;
+  text-align: left;
   transition:
-    transform 0.18s var(--ease),
-    box-shadow 0.18s ease-out;
+    transform 0.1s ease-out,
+    box-shadow 0.15s ease-out;
 }
 
 .examples .quiet:hover,
 .repo .glyph:hover {
   background: var(--card);
-}
-
-.examples .quiet:hover {
-  transform: translateY(-1px);
-  box-shadow:
-    var(--shadow-control),
-    0 6px 16px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 0 0 1px var(--faint);
 }
 
 .repo .glyph {
@@ -1580,18 +1514,20 @@ button.open:disabled {
   border-radius: 20px;
 }
 
-/* headings inside it are labels over groups, as in a settings pane */
+/* headings inside it are labels over groups, in the mono of a spec sheet */
 .sheet h3 {
-  font-size: 0.72rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  font-weight: 400;
+  letter-spacing: 0.01em;
   margin: 1.6rem 0 0.6rem 0.1rem;
 }
 
 .job h3 {
+  font-family: var(--sans);
   font-size: 0.95rem;
+  font-weight: 600;
   letter-spacing: -0.01em;
-  text-transform: none;
   margin: 0.75rem 0 0.4rem;
 }
 
@@ -1603,13 +1539,11 @@ button.open:disabled {
 }
 
 .sheet input:not([type="checkbox"]):focus-visible {
-  box-shadow:
-    inset 0 0 0 1px var(--accent),
-    0 0 0 3.5px var(--ring);
+  box-shadow: inset 0 0 0 1px var(--focus);
 }
 
 .sheet .rows {
-  box-shadow: inset 0 0 0 0.5px var(--line);
+  box-shadow: inset 0 0 0 1px var(--line);
   background: none;
 }
 
@@ -1617,26 +1551,86 @@ button.open:disabled {
   line-height: 1.45;
 }
 
-@media (prefers-color-scheme: dark) {
-  .tabs .thumb {
-    box-shadow:
-      inset 0 0.5px 0 rgba(255, 255, 255, 0.2),
-      0 1px 2px rgba(0, 0, 0, 0.3),
-      0 3px 8px rgba(0, 0, 0, 0.25);
+
+/* ---------- theme switch ---------- */
+
+/* a pill with a knob, left for light and right for dark. the icon of the
+   other theme shows beside the knob */
+button.theme-switch {
+  position: relative;
+  flex: none;
+  width: 3.3rem;
+  height: 1.95rem;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: var(--shadow-control);
+  color: var(--muted);
+}
+
+button.theme-switch:hover {
+  box-shadow: 0 0 0 1px var(--faint);
+}
+
+.theme-switch svg {
+  position: absolute;
+  top: 50%;
+  width: 0.95rem;
+  height: 0.95rem;
+  margin-top: -0.475rem;
+}
+
+.theme-switch .sun {
+  left: 0.5rem;
+}
+
+.theme-switch .moon {
+  right: 0.5rem;
+}
+
+.theme-switch .knob {
+  position: absolute;
+  top: 0.2rem;
+  left: 0.2rem;
+  width: 1.55rem;
+  height: 1.55rem;
+  border-radius: 50%;
+  background: light-dark(#3c5342, #9dcda6);
+  transition: transform 0.36s var(--ease);
+}
+
+.theme-switch.on .knob {
+  transform: translateX(1.35rem);
+}
+
+/* the logo sits on the left, everything else gathers on the right */
+.top h1 {
+  margin-right: auto;
+}
+
+/* on a narrow screen the switch stays up beside the logo and the repo drops below */
+@media (max-width: 640px) {
+  .top .theme-switch {
+    order: 1;
   }
 
-  .sheet {
-    box-shadow:
-      inset 0 0.5px 0 rgba(255, 255, 255, 0.16),
-      0 0 0 0.5px rgba(255, 255, 255, 0.1),
-      0 24px 70px rgba(0, 0, 0, 0.55);
+  .top .repo {
+    order: 2;
+    flex-basis: 100%;
   }
+}
 
-  .examples .quiet:hover {
-    box-shadow:
-      var(--shadow-control),
-      0 6px 16px rgba(0, 0, 0, 0.35);
-  }
+/* while the theme changes, colours ease instead of jumping */
+.theme-changing,
+.theme-changing * {
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    fill 0.25s ease,
+    stroke 0.25s ease,
+    transform 0.36s var(--ease) !important;
 }
 
 /* ---------- motion ---------- */
