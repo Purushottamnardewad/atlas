@@ -281,6 +281,8 @@ class LimitsOut(BaseModel):
     adds_left_today: int | None = None
     repo_hours: int | None = None
     max_repo_mb: int | None = None
+    # demo mode with Turnstile on: the public key the page shows the check with
+    turnstile_site_key: str | None = None
 
 
 class AmbiguousSymbol(Problem):

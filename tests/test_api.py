@@ -29,7 +29,7 @@ def shop_repo(db, tmp_path):
     return db, repo_id
 
 
-def client_for(test_db_url, generator=None, **settings) -> TestClient:
+def client_for(test_db_url, generator=None, verify_person=None, **settings) -> TestClient:
     def make_generator(model: str):
         if generator is None:
             raise GeneratorError("no Claude API key. Put ANTHROPIC_API_KEY in .env.")
@@ -39,6 +39,7 @@ def client_for(test_db_url, generator=None, **settings) -> TestClient:
         Settings(database_url=test_db_url, embedder="hashing", _env_file=None, **settings),
         make_generator=make_generator,
         make_embedder=lambda: get_embedder("hashing"),
+        verify_person=verify_person,
     )
     return TestClient(app)
 

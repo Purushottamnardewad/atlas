@@ -109,7 +109,27 @@ If the tunnel or the server is down, the Worker answers with a short offline pag
 page's own requests get the same message as JSON. Errors from Atlas itself pass through
 as they are.
 
-## 4. Link it from your portfolio
+## 4. Turn on Turnstile
+
+Turnstile is Cloudflare's free check that a visitor is a person. With it on, a question
+that calls the model and a repo add each need a fresh token. Saved answers stay free and
+need none. Most visitors never see it. Cloudflare shows a box to click only when
+something looks off.
+
+1. In the Cloudflare dashboard open **Turnstile** and add a widget. Name it Atlas, add
+   your domain as a hostname and pick **Managed**.
+2. Add both keys to the server's settings:
+
+   ```
+   ATLAS_TURNSTILE_SITE_KEY=<site key>
+   ATLAS_TURNSTILE_SECRET=<secret key>
+   ```
+
+3. Restart Atlas. `/atlas/limits` now shows the site key and the page starts using it.
+
+The secret stays on the server. If it leaks, rotate it in the dashboard and update it here.
+
+## 5. Link it from your portfolio
 
 Point the project card at `https://purushottamnardewad.com/atlas/`.
 
@@ -200,4 +220,3 @@ While the live copy runs, `make serve` in your working copy clashes on port 8000
 - **A page of your own under `/atlas` is hidden.** Both routes go to the Worker.
 - **Keep the secret out of git.** It lives in the server's `.env` and as a Wrangler secret.
   If it leaks, make a new one and update both places.
-- **Not covered yet:** Turnstile against scripted adds.

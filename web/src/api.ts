@@ -135,6 +135,8 @@ export interface Limits {
   adds_left_today: number | null;
   repo_hours: number | null;
   max_repo_mb: number | null;
+  // demo with Turnstile on: the public key to get a token with
+  turnstile_site_key?: string | null;
 }
 
 export interface Answer {
@@ -245,18 +247,21 @@ const repoPath = (repo: string) => `/repos/${encodeURIComponent(repo)}`;
 export const listRepos = (signal?: AbortSignal) => get<Repo[]>(url("/repos"), signal);
 export const getLimits = (signal?: AbortSignal) => get<Limits>(url("/limits"), signal);
 
-async function send<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+// the header that carries a Turnstile token, when the server asks for one
+const withToken = (token?: string): Record<string, string> => (token ? { "X-Turnstile-Token": token } : {});
+
+async function send<T>(method: "POST" | "DELETE", path: string, body?: unknown, token?: string): Promise<T> {
   const response = await request(url(path), {
     method,
     // the server only takes changes as JSON, which another site cannot send here
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers: body === undefined ? undefined : { "Content-Type": "application/json", ...withToken(token) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
-export const addRepo = (origin: RepoOrigin, name: string, embed: boolean) =>
-  send<Job>("POST", "/repos", { ...origin, name: name.trim() || null, embed });
+export const addRepo = (origin: RepoOrigin, name: string, embed: boolean, token?: string) =>
+  send<Job>("POST", "/repos", { ...origin, name: name.trim() || null, embed }, token);
 export const refreshRepo = (repo: string, embed = true) =>
   send<Job>("POST", `${repoPath(repo)}/refresh`, { embed });
 export const removeRepo = (repo: string) => send<void>("DELETE", repoPath(repo));
@@ -291,10 +296,11 @@ export async function ask(
   retriever: string,
   onEvent: (event: AskEvent) => void,
   signal?: AbortSignal,
+  token?: string,
 ): Promise<void> {
   const response = await request(url(`${repoPath(repo)}/ask/stream`, { retriever }), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...withToken(token) },
     body: JSON.stringify({ question, mode }),
     signal,
   });

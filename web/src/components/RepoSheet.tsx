@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from "react";
 import { ApiError, addRepo, refreshRepo, removeRepo, stopJob, type Job, type Limits, type Repo } from "../api";
 import { count } from "../format";
+import { personToken, TokenError } from "../turnstile";
 
 type Kind = "path" | "url";
 
@@ -44,11 +45,14 @@ export function RepoSheet({ repos, job, limits = null, onJob, onChanged, onChoos
     setError(null);
     setSending(true);
     try {
-      onJob(await addRepo(kind === "path" ? { path: where.trim() } : { url: where.trim() }, name, embed));
+      // with Turnstile on, each add carries a fresh token
+      const key = limits?.turnstile_site_key;
+      const token = key ? await personToken(key) : undefined;
+      onJob(await addRepo(kind === "path" ? { path: where.trim() } : { url: where.trim() }, name, embed, token));
       setWhere("");
       setName("");
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "something went wrong in the page");
+      setError(e instanceof ApiError || e instanceof TokenError ? e.message : "something went wrong in the page");
     } finally {
       setSending(false);
     }

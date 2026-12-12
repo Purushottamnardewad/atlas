@@ -640,3 +640,44 @@ test("in demo mode the sheet takes a GitHub link and nothing else", async () => 
   const sent = calls.find((c) => c.url.pathname === "/repos" && c.init?.method === "POST");
   expect(JSON.parse(String(sent?.init?.body))).toMatchObject({ url: "https://github.com/acme/shop" });
 });
+
+test("with Turnstile on, a question carries a fresh token", async () => {
+  const user = userEvent.setup();
+  // Cloudflare's script, already loaded: every run hands out a new token
+  let issued = 0;
+  let onToken: (token: string) => void = () => {};
+  vi.stubGlobal("turnstile", {
+    render: (_box: HTMLElement, options: { callback: (token: string) => void }) => {
+      onToken = options.callback;
+      return "w1";
+    },
+    reset: () => {},
+    execute: () => onToken(`token-${++issued}`),
+  });
+  const calls = serve(answered, (url) =>
+    url.pathname === "/limits" ? json({ ...demo, turnstile_site_key: "site-key" }) : undefined,
+  );
+  render(<App />);
+
+  await user.type(await screen.findByLabelText("Question"), "Where is the session cookie set?{Enter}");
+  await screen.findByText(/sets the cookie/);
+  await user.type(screen.getByLabelText("Question"), "What depends on get_user_model?{Enter}");
+  await waitFor(() => expect(calls.filter((c) => c.url.pathname.endsWith("/ask/stream"))).toHaveLength(2));
+
+  const tokens = calls
+    .filter((c) => c.url.pathname.endsWith("/ask/stream"))
+    .map((c) => new Headers(c.init?.headers).get("X-Turnstile-Token"));
+  expect(tokens).toEqual(["token-1", "token-2"]);
+});
+
+test("without Turnstile no token is sent", async () => {
+  const user = userEvent.setup();
+  const calls = serve(answered);
+  render(<App />);
+
+  await user.type(await screen.findByLabelText("Question"), "Where is the session cookie set?{Enter}");
+  await screen.findByText(/sets the cookie/);
+
+  const sent = calls.find((c) => c.url.pathname.endsWith("/ask/stream"));
+  expect(new Headers(sent?.init?.headers).get("X-Turnstile-Token")).toBeNull();
+});

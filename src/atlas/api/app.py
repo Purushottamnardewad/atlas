@@ -31,6 +31,7 @@ from atlas.answer.verify import clean_path, has_problems, known_files
 from atlas.api import schemas as out
 from atlas.api.limits import CLONE_SECONDS, Demo, OverLimit, TooLong
 from atlas.api.manage import Busy, Invalid, Job, Manager, _new_id
+from atlas.api.turnstile import verifier
 from atlas.config import Settings, get_settings
 from atlas.embedding import Embedder, EmbedderError, get_embedder
 from atlas.embedding.shared import SharedEmbedder
@@ -124,8 +125,10 @@ def create_app(
     settings: Settings | None = None,
     make_generator: Callable[[str], Generator] | None = None,
     make_embedder: Callable[[], Embedder] | None = None,
+    verify_person: Callable[[str, str], bool] | None = None,
 ) -> FastAPI:
-    """Build the app. The two factories are there so tests can swap the models out."""
+    """Build the app. The factories and the Turnstile check are there so tests
+    can swap the models and Cloudflare out."""
     settings = settings or get_settings()
 
     def default_embedder() -> Embedder:
@@ -157,6 +160,10 @@ def create_app(
     )
     if settings.demo:
         demo = Demo(settings, pool)
+    # Turnstile, in demo mode with both keys set
+    person_check: Callable[[str, str], bool] | None = None
+    if demo and settings.turnstile_site_key and settings.turnstile_secret:
+        person_check = verify_person or verifier(settings.turnstile_secret)
 
     def warm_up() -> None:
         # if it can't load, the request that needs it will say why
@@ -253,10 +260,18 @@ def create_app(
                 with suppress(Busy):
                     manager().remove(repo)
 
+    def a_person(request: Request) -> None:
+        """With Turnstile on, the request must carry a token that passes."""
+        if person_check and demo:
+            token = request.headers.get("x-turnstile-token", "")
+            if not person_check(token, demo.visitor(request)):
+                raise HTTPException(403, "Atlas couldn't confirm you're a person. Try again.")
+
     def demo_add(request: Request, body: out.AddRepoIn) -> Job:
         assert demo
         if body.path:
             raise Invalid("Paste a GitHub link. Folders on the server cannot be added here.")
+        a_person(request)
         who = demo.visitor(request)
         sweep()
         name, url = demo.github(body.url or "")
@@ -412,6 +427,7 @@ def create_app(
             adds_left_today=demo.adds.left(who)[1] if demo.adding else 0,
             repo_hours=demo.repo_hours,
             max_repo_mb=demo.max_repo_mb,
+            turnstile_site_key=settings.turnstile_site_key if person_check else None,
         )
 
     @app.get("/repos")
@@ -670,6 +686,8 @@ def create_app(
         if not demo:
             return out.AnswerOut.of(answerer.ask(body.question, body.mode))
         who = demo.visitor(request)
+        # a kept answer is free. only a question that will call the model is checked
+        a_person(request)
         demo.admit(who, body.question)
         run = _Run()
         try:
@@ -715,6 +733,7 @@ def create_app(
                 raise HTTPException(422, str(exc)) from exc
         who = demo.visitor(request) if demo else ""
         if demo:
+            a_person(request)
             demo.admit(who, body.question)
 
         events: queue.Queue[tuple[str, dict] | None] = queue.Queue()

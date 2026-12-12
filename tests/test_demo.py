@@ -274,6 +274,7 @@ def test_limits_outside_demo_mode(demo_repo, test_db_url):
         "adds_left_today": None,
         "repo_hours": None,
         "max_repo_mb": None,
+        "turnstile_site_key": None,
     }
 
 
@@ -431,3 +432,93 @@ def test_adding_can_be_switched_off_in_demo_mode(demo_repo, github, test_db_url,
 
     assert refused.status_code == 403
     assert left["add_repos"] is False and left["adds_left_today"] == 0
+
+
+# -- Turnstile ---------------------------------------------------------------
+
+TURNSTILE = {
+    **DEMO,
+    "turnstile_site_key": "site-key",
+    "turnstile_secret": "secret",
+    "client_ip_header": "CF-Connecting-IP",
+}
+VISITOR = {"CF-Connecting-IP": "203.0.113.7"}
+
+
+class Cloudflare:
+    """Stands in for Turnstile's check: only the token "good" passes."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, str]] = []
+
+    def __call__(self, token: str, ip: str) -> bool:
+        self.asked.append((token, ip))
+        return token == "good"
+
+
+@pytestmark_db
+def test_turnstile_guards_questions_that_call_the_model(demo_repo, test_db_url):
+    cloudflare = Cloudflare()
+    # one draft only: a second model call would fail the test
+    model = Scripted(tax_draft())
+    with client_for(test_db_url, model, verify_person=cloudflare, **TURNSTILE) as client:
+        limits = client.get("/limits", headers=VISITOR).json()
+        refused = client.post(
+            "/repos/shop/ask/stream", params=KEYWORD, json=QUESTION, headers=VISITOR
+        )
+        bad = client.post(
+            "/repos/shop/ask",
+            params=KEYWORD,
+            json=QUESTION,
+            headers={**VISITOR, "X-Turnstile-Token": "forged"},
+        )
+        good = client.post(
+            "/repos/shop/ask",
+            params=KEYWORD,
+            json=QUESTION,
+            headers={**VISITOR, "X-Turnstile-Token": "good"},
+        )
+        # the same question again is answered from what was kept, so nothing is checked
+        kept = client.post("/repos/shop/ask/stream", params=KEYWORD, json=QUESTION, headers=VISITOR)
+        left = client.get("/limits", headers=VISITOR).json()
+
+    assert limits["turnstile_site_key"] == "site-key"
+    assert refused.status_code == 403 and "person" in refused.json()["detail"]
+    assert bad.status_code == 403
+    assert good.status_code == 200 and good.json()["saved"] is False
+    assert events_of(kept.text)[-1][1]["saved"] is True
+    # Cloudflare was asked about each token with the visitor's address
+    assert cloudflare.asked == [
+        ("", "203.0.113.7"),
+        ("forged", "203.0.113.7"),
+        ("good", "203.0.113.7"),
+    ]
+    # refused questions are not counted against the visitor
+    assert left["asks_left_hour"] == limits["asks_left_hour"] - 1
+
+
+@pytestmark_db
+def test_turnstile_guards_repo_adds(demo_repo, test_db_url, tmp_path):
+    cloudflare = Cloudflare()
+    settings = {**TURNSTILE, "clone_dir": tmp_path / "clones"}
+    with client_for(test_db_url, None, verify_person=cloudflare, **settings) as client:
+        refused = client.post(
+            "/repos", json={"url": "https://github.com/encode/httpx"}, headers=VISITOR
+        )
+        left = client.get("/limits", headers=VISITOR).json()
+
+    assert refused.status_code == 403 and "person" in refused.json()["detail"]
+    assert left["adds_left_today"] == 2
+
+
+@pytestmark_db
+def test_turnstile_is_off_without_both_keys(demo_repo, test_db_url):
+    cloudflare = Cloudflare()
+    model = Scripted(tax_draft())
+    settings = {**DEMO, "turnstile_site_key": "site-key"}
+    with client_for(test_db_url, model, verify_person=cloudflare, **settings) as client:
+        limits = client.get("/limits").json()
+        asked = client.post("/repos/shop/ask", params=KEYWORD, json=QUESTION)
+
+    assert limits["turnstile_site_key"] is None
+    assert asked.status_code == 200 and cloudflare.asked == []

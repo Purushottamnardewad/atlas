@@ -1633,6 +1633,18 @@ button.theme-switch:hover {
     transform 0.36s var(--ease) !important;
 }
 
+/* ---------- Turnstile ---------- */
+
+/* Cloudflare's check only shows a box when it needs a click. It appears here,
+   over the page, and is empty the rest of the time */
+.turnstile {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  z-index: 30;
+  transform: translateX(-50%);
+}
+
 /* ---------- motion ---------- */
 
 @keyframes fade {

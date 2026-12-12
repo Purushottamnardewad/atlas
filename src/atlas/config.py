@@ -68,6 +68,11 @@ class Settings(BaseSettings):
     demo_repo_hours: int = 24
     # added repos kept at once, across all visitors
     demo_max_repos: int = 20
+    # Cloudflare Turnstile. the site key is public and goes to the page, the
+    # secret stays here. with both set, a question that calls the model and a
+    # repo add need a token that shows a person is there
+    turnstile_site_key: str | None = None
+    turnstile_secret: str | None = None
     # header that names the visitor's address when a proxy sits in front, such
     # as CF-Connecting-IP behind Cloudflare. only set it when the server cannot
     # be reached except through that proxy, since anyone can send the header

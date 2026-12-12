@@ -4,6 +4,7 @@ import { idle, reduce } from "../askState";
 import { examplesFor } from "../examples";
 import { when } from "../format";
 import { forget, keep, load, type Saved } from "../history";
+import { personToken, TokenError } from "../turnstile";
 import { AnswerView } from "./AnswerView";
 import { History } from "./History";
 import { Progress } from "./Progress";
@@ -42,6 +43,10 @@ export function AskView({ repo, onOpen, limits = null, onAsked }: Props) {
     running.current = stop;
     dispatch({ type: "start", question: asked });
     try {
+      // with Turnstile on, each question carries a fresh token
+      const key = limits?.turnstile_site_key;
+      const token = key ? await personToken(key) : undefined;
+      if (stop.signal.aborted) return;
       await ask(
         repo.name,
         asked,
@@ -53,10 +58,12 @@ export function AskView({ repo, onOpen, limits = null, onAsked }: Props) {
           if (event.type === "answer") setHistory(keep(load(), repo.name, repo.commit, event.answer));
         },
         stop.signal,
+        token,
       );
     } catch (error) {
       if (stop.signal.aborted) return;
-      const detail = error instanceof ApiError ? error.message : "something went wrong in the page";
+      const detail =
+        error instanceof ApiError || error instanceof TokenError ? error.message : "something went wrong in the page";
       dispatch({ type: "failed", detail });
     } finally {
       onAsked?.();
