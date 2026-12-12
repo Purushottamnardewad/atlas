@@ -37,19 +37,21 @@
   --warn-soft: light-dark(rgba(214, 140, 20, 0.12), rgba(224, 166, 74, 0.14));
   --bad: light-dark(#c22b1f, #f07b6f);
   --bad-soft: light-dark(rgba(194, 43, 31, 0.08), rgba(240, 123, 111, 0.13));
-  --cited: light-dark(#fbf4d9, #38321d);
+  --cited: light-dark(#fbf4d9, #2c2a20);
   --cited-edge: light-dark(#d9b23f, #d9b23f);
 
-  /* code colours, from Xcode's default light theme */
-  --syn-keyword: light-dark(#9b2393, #fc5fa3);
-  --syn-string: light-dark(#c41a16, #fc6a5d);
-  --syn-comment: light-dark(#5d6c79, #8a96a3);
-  --syn-number: light-dark(#1c00cf, #d0bf69);
-  --syn-type: light-dark(#3900a0, #d0a8ff);
-  --syn-typedecl: light-dark(#0b4f79, #5dd8ff);
-  --syn-decl: light-dark(#0f68a0, #41a1c0);
-  --syn-builtin: light-dark(#326d74, #67b7a4);
-  --syn-attr: light-dark(#815f03, #e0a26f);
+  /* code colours from Flexoki, the inks of its light theme and the lighter
+     shades of its dark one so they read on our backgrounds and the cited
+     line. keywords are ink, not colour. no green, which marks citations */
+  --syn-keyword: var(--text);
+  --syn-string: light-dark(#9d4310, #ec8b49);
+  --syn-comment: light-dark(#6f6e69, #9f9d96);
+  --syn-number: light-dark(#5e409d, #a699d0);
+  --syn-type: light-dark(#205ea6, #66a0c8);
+  --syn-typedecl: light-dark(#876601, #dfb431);
+  --syn-decl: light-dark(#876601, #dfb431);
+  --syn-builtin: light-dark(#1c6c66, #5abdac);
+  --syn-attr: light-dark(#a02f6f, #e47da8);
 
   /* surfaces are drawn with a hairline, not lifted with a shadow */
   --shadow-card: 0 0 0 1px var(--line);
@@ -1143,7 +1145,7 @@ button.copy.copied {
   box-shadow: inset 3px 0 0 var(--cited-edge);
 }
 
-/* keywords are heavier, as in Xcode; SF Mono keeps the same width at any weight */
+/* keywords stand out by weight. SF Mono keeps the same width at any weight */
 .tk-keyword {
   color: var(--syn-keyword);
   font-weight: 600;
