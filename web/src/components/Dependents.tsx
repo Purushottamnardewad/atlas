@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Dependent, Place } from "../api";
 import { count } from "../format";
 import { PlaceLink } from "./PlaceLink";
+import { QualifiedName } from "./QualifiedName";
 
 // long lists are cut here until somebody asks for the rest
 const FIRST = 60;
@@ -35,7 +36,7 @@ export function Dependents({ dependents, onOpen }: Props) {
             <li key={`${d.symbol.qualified_name}:${d.path}:${d.line}:${i}`}>
               <div className="row-main">
                 <span className="kind">{d.relation}</span>
-                <code>{d.symbol.qualified_name}</code>
+                <QualifiedName name={d.symbol.qualified_name} />
                 {d.in_tests && <span className="tag">test</span>}
                 {d.confidence !== "high" && (
                   <span className="tag warn" title="The graph is less sure about this edge">

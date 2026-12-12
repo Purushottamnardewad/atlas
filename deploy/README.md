@@ -32,8 +32,11 @@ Follow the install steps in the main [README](../README.md), then index the repo
 to show. Build the UI for the `/atlas` path:
 
 ```bash
-make web BASE=/atlas/
+make web BASE=/atlas/ SITE=https://purushottamnardewad.com/atlas/
 ```
+
+`SITE` is the page's full address. Link previews in LinkedIn, Slack and the like need it
+to show the picture. Without it a shared link shows only the title and description.
 
 Make a secret:
 
@@ -167,14 +170,15 @@ your working copy reaches visitors.
    git clone https://github.com/Purushottamnardewad/atlas.git ~/atlas-live/app
    cd ~/atlas-live/app
    uv sync --extra local
-   (cd web && npm ci) && make web BASE=/atlas/
+   (cd web && npm ci) && make web BASE=/atlas/ SITE=https://purushottamnardewad.com/atlas/
    cp deploy/mac/*.sh ~/atlas-live/
    ```
 
    Put `ANTHROPIC_API_KEY` in `~/atlas-live/app/.env`.
 
-2. Put the other settings in `~/atlas-live/live.env`. They override `.env`. The last three
-   give the live copy its own database on port 5434:
+2. Put the other settings in `~/atlas-live/live.env`. They override `.env`. `update.sh`
+   reads `ATLAS_SITE_URL` for link previews. The last three give the live copy its own
+   database on port 5434:
 
    ```
    ATLAS_ANSWER_MODEL=claude-sonnet-5-5
@@ -183,6 +187,7 @@ your working copy reaches visitors.
    ATLAS_BASE_PATH=/atlas
    ATLAS_PROXY_SECRET=<the secret>
    ATLAS_CLIENT_IP_HEADER=X-Atlas-Visitor
+   ATLAS_SITE_URL=https://purushottamnardewad.com/atlas/
    COMPOSE_PROJECT_NAME=atlas-live
    ATLAS_DB_PORT=5434
    ATLAS_DATABASE_URL=postgresql://atlas:atlas@localhost:5434/atlas

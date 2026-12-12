@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, retrieverFor, search, type Place, type Repo, type SearchResult } from "../api";
 import { PlaceLink } from "./PlaceLink";
+import { QualifiedName } from "./QualifiedName";
 
 interface Props {
   repo: Repo;
@@ -63,7 +64,7 @@ export function SearchView({ repo, onOpen }: Props) {
             <li key={`${hit.qualified_name}:${hit.path}:${hit.start_line}:${i}`}>
               <div className="row-main">
                 <span className="kind">{hit.kind}</span>
-                <code>{hit.qualified_name}</code>
+                <QualifiedName name={hit.qualified_name} />
                 {hit.in_tests && <span className="tag">test</span>}
               </div>
               {hit.signature && <pre className="signature">{hit.signature}</pre>}

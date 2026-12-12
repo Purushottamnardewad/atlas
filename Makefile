@@ -16,9 +16,10 @@ serve:
 	uv run atlas serve
 
 # builds the UI into web/dist, where `atlas serve` picks it up. for a site
-# that puts Atlas under a path: make web BASE=/atlas/
+# that puts Atlas under a path: make web BASE=/atlas/. SITE is the page's full
+# address, for link previews: SITE=https://example.com/atlas/
 web:
-	cd web && npm ci && ATLAS_BASE=$(BASE) npm run build
+	cd web && npm ci && ATLAS_BASE=$(BASE) ATLAS_SITE_URL=$(SITE) npm run build
 
 test:
 	uv run pytest

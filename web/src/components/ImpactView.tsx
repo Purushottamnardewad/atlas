@@ -3,6 +3,7 @@ import { ApiError, findSymbols, impact, type Impact, type Place, type Repo, type
 import { count } from "../format";
 import { Dependents } from "./Dependents";
 import { PlaceLink } from "./PlaceLink";
+import { QualifiedName } from "./QualifiedName";
 
 interface Props {
   repo: Repo;
@@ -112,7 +113,7 @@ export function ImpactView({ repo, onOpen }: Props) {
               <li key={`${c.qualified_name}:${c.path}:${i}`}>
                 <button type="button" className="pick" onClick={() => pick(c)}>
                   <span className="kind">{c.kind}</span>
-                  <code>{c.qualified_name}</code>
+                  <QualifiedName name={c.qualified_name} />
                   <span className="muted"> {c.path}</span>
                 </button>
               </li>
@@ -124,7 +125,7 @@ export function ImpactView({ repo, onOpen }: Props) {
       {result && (
         <div className="answer">
           <p className="target">
-            <span className="kind">{result.target.kind}</span> <code>{result.target.qualified_name}</code>{" "}
+            <span className="kind">{result.target.kind}</span> <QualifiedName name={result.target.qualified_name} />{" "}
             <PlaceLink
               place={{
                 path: result.target.path,

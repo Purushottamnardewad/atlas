@@ -751,8 +751,10 @@ code.unbacked {
   text-underline-offset: 2px;
 }
 
+/* the symbol a dependents list is about. a long name wraps, never runs off the side */
 .target {
   margin: 0 0 0.8rem;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- disclosures ---------- */

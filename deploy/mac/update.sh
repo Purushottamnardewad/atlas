@@ -10,6 +10,8 @@ export PATH="/opt/homebrew/opt/node@22/bin:/opt/homebrew/bin:/usr/local/bin:$PAT
 git pull --ff-only
 uv sync --locked --extra local
 (cd web && npm ci --no-audit --no-fund)
-make web BASE=/atlas/
+# the full address, for link previews. only this line of live.env is read
+SITE="$(sed -n 's/^ATLAS_SITE_URL=//p' "$LIVE/live.env")"
+make web BASE=/atlas/ SITE="$SITE"
 "$HERE/stop.sh"
 "$HERE/start.sh"

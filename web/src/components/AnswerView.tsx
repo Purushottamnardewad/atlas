@@ -3,6 +3,7 @@ import { answerText, count, dollars, pieces } from "../format";
 import { CopyButton } from "./CopyButton";
 import { Dependents } from "./Dependents";
 import { PlaceLink } from "./PlaceLink";
+import { QualifiedName } from "./QualifiedName";
 
 // why there is no answer, in the order the pipeline can give up
 const REASONS: Record<string, string> = {
@@ -26,7 +27,7 @@ export function AnswerView({ answer, onOpen, onPick }: Props) {
     <div className="answer">
       {answer.target && (
         <p className="target">
-          Dependents of <code>{answer.target.qualified_name}</code>{" "}
+          Dependents of <QualifiedName name={answer.target.qualified_name} />{" "}
           <PlaceLink
             place={{
               path: answer.target.path,
@@ -63,7 +64,7 @@ export function AnswerView({ answer, onOpen, onPick }: Props) {
                 <li key={`${c.qualified_name}:${c.path}:${i}`}>
                   <button type="button" className="pick" onClick={() => onPick(c)}>
                     <span className="kind">{c.kind}</span>
-                    <code>{c.qualified_name}</code>
+                    <QualifiedName name={c.qualified_name} />
                     <span className="muted"> {c.path}</span>
                   </button>
                 </li>
@@ -98,7 +99,7 @@ export function AnswerView({ answer, onOpen, onPick }: Props) {
               <li key={`${e.path}:${e.start_line}:${i}`}>
                 <div className="row-main">
                   <span className="kind">{e.kind}</span>
-                  <code>{e.qualified_name}</code>
+                  <QualifiedName name={e.qualified_name} />
                 </div>
                 <div className="row-sub">
                   <PlaceLink place={{ path: e.path, start: e.start_line, end: e.end_line }} onOpen={onOpen} />
