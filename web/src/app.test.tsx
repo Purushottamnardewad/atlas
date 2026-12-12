@@ -737,3 +737,13 @@ test("an answer copies as a link that opens it again", async () => {
   const link = new URL(await navigator.clipboard.readText());
   expect(readShared(link.search)).toEqual({ repo: "django", question: "Where is the session cookie set?", mode: "auto" });
 });
+
+test("the page says what Atlas is and links to its source", async () => {
+  serve();
+  render(<App />);
+
+  expect(await screen.findByText(/Every file:line is checked against the source/)).toBeTruthy();
+  const link = screen.getByRole("link", { name: "Source on GitHub" });
+  expect(link.getAttribute("href")).toBe("https://github.com/Purushottamnardewad/atlas");
+  expect(link.getAttribute("rel")).toBe("noreferrer");
+});

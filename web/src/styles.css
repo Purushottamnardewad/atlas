@@ -201,6 +201,42 @@ pre,
 
 /* ---------- toolbar ---------- */
 
+/* what Atlas is, for someone who lands here cold */
+.intro {
+  margin: -0.15rem 0 1.1rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+/* the source link and the theme switch sit together at the end of the bar */
+.top-end {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+a.source-link {
+  flex: none;
+  width: 1.95rem;
+  height: 1.95rem;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: var(--shadow-control);
+  color: var(--muted);
+  transition: color 0.15s ease-out;
+}
+
+a.source-link:hover {
+  color: var(--text);
+}
+
+a.source-link svg {
+  width: 1rem;
+  height: 1rem;
+}
+
 .top {
   position: sticky;
   top: 0;
@@ -1630,7 +1666,7 @@ button.theme-switch:hover {
 
 /* on a narrow screen the switch stays up beside the logo and the repo drops below */
 @media (max-width: 640px) {
-  .top .theme-switch {
+  .top .top-end {
     order: 1;
   }
 

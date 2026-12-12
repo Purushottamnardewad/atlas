@@ -222,6 +222,30 @@ your working copy reaches visitors.
    the dependencies, rebuilds the UI and restarts. The site is down for about half a
    minute.
 
+7. To back up the live database each night at 03:30:
+
+   ```bash
+   sed "s|__HOME__|$HOME|g" deploy/mac/local.atlas.backup.plist \
+     > ~/Library/LaunchAgents/local.atlas.backup.plist
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.atlas.backup.plist
+   ```
+
+   The copies go to `~/atlas-live/backups`, one a day, and the newest seven stay. A Mac
+   that was asleep at 03:30 makes the copy when it wakes. Each run adds a line to
+   `~/atlas-live/backup.log`. To make one now, run `~/atlas-live/backup.sh`.
+
+   To restore one, stop the site, empty the database and load the copy:
+
+   ```bash
+   ~/atlas-live/stop.sh
+   cd ~/atlas-live/app && set -a && . ~/atlas-live/live.env && set +a && make up
+   docker compose -p atlas-live exec -T db psql -U atlas -d atlas \
+     -c "drop schema public cascade; create schema public;"
+   docker compose -p atlas-live exec -T db pg_restore -U atlas -d atlas --no-owner \
+     < ~/atlas-live/backups/atlas-2026-12-13.dump
+   make down && ~/atlas-live/start.sh
+   ```
+
 While the live copy runs, `make serve` in your working copy clashes on port 8000. Use
 `uv run atlas serve --port 8001` there.
 
