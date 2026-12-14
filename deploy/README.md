@@ -28,7 +28,7 @@ place of Cloudflare's error.
 
 ## 1. Set up Atlas on the server
 
-Follow the install steps in the main [README](../README.md), then index the repos you want
+Follow the install steps in [docs/reference.md](../docs/reference.md#install), then index the repos you want
 to show. Build the UI for the `/atlas` path:
 
 ```bash
