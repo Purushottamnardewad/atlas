@@ -40,9 +40,10 @@ from atlas.retrieval.text import is_test_path
 # below this, starting worker processes costs more than it saves
 _PARALLEL_THRESHOLD = 300
 
-# bump when the indexer starts storing something new per file. a repo indexed
-# by an older version gets every file re-parsed on its next run
-INDEX_VERSION = 3
+# bump when the indexer starts storing something new per file or links names
+# differently. a repo indexed by an older version gets every file re-parsed on
+# its next run, and without that an unchanged repo would keep its old edges
+INDEX_VERSION = 4
 
 
 class RepoNameTaken(Exception):

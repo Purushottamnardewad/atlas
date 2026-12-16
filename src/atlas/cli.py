@@ -676,7 +676,15 @@ def eval_impact_gold(
 
 
 @eval_app.command("impact")
-def eval_impact(directory: Path = _BENCHMARK, repo: str = _REPO) -> None:
+def eval_impact(
+    directory: Path = _BENCHMARK,
+    by_decorator: bool = typer.Option(
+        False,
+        "--by-decorator",
+        help="Split functions and methods by whether they are decorated, at the default setting.",
+    ),
+    repo: str = _REPO,
+) -> None:
     """Compare Atlas' direct dependents with the ones the reference finder gave."""
     with _connect() as conn:
         try:
@@ -685,6 +693,9 @@ def eval_impact(directory: Path = _BENCHMARK, repo: str = _REPO) -> None:
             _, targets = impact_eval.load_impact(directory)
         except (bench.BenchmarkError, KeyError, FileNotFoundError) as exc:
             raise _fail(f"{directory}: {exc}") from exc
+        if by_decorator:
+            _print_by_decorator(conn, repo_id, loaded.name, targets)
+            return
         typer.echo(f"{loaded.name}: {len(targets)} symbols, mean [95% interval]")
         typer.echo(f"{'edges counted':<16} {'precision':<19} {'recall':<19}")
         for level, label in (("high", "high"), ("medium", "high + medium"), ("low", "all")):
@@ -709,6 +720,29 @@ def eval_impact(directory: Path = _BENCHMARK, repo: str = _REPO) -> None:
                 f"{plural:<10} {len(rows):>5}  precision {precision.mean:.2f}"
                 f"  recall {recall.mean:.2f}"
             )
+
+
+def _print_by_decorator(conn, repo_id: int, name: str, targets: list) -> None:
+    groups = impact_eval.decoration_groups(conn, repo_id, targets)
+    tallies = impact_eval.tally(conn, repo_id, targets, "medium")
+    typer.echo(f"{name}: functions and methods by decorator, high + medium edges")
+    for group in impact_eval.DECORATION_GROUPS:
+        rows = [t for t, g in zip(tallies, groups, strict=True) if g == group]
+        if not rows:
+            continue
+        # counts and not just ratios, so that two repositories can be added up
+        both, expected, predicted = (
+            sum(getattr(t, count) for t in rows) for count in ("both", "expected", "predicted")
+        )
+        typer.echo(
+            f"{group:<16} {len(rows):>4}"
+            f"  precision {_share(both, predicted)}  recall {_share(both, expected)}"
+        )
+
+
+def _share(part: int, whole: int) -> str:
+    ratio = f"{part / whole:.2f}" if whole else "-"
+    return f"{ratio:<4} {f'({part} of {whole})':<15}"
 
 
 def _estimate(value) -> str:

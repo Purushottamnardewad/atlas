@@ -132,6 +132,10 @@ code says, never by running anything:
   none. That carries through chains: in `make_client().get(url).json()` each step is
   resolved from what the previous one returns.
 
+A name can be imported in a `try` and defined again in the `except ImportError`. Which one
+a caller gets is only known at runtime so a use of it is linked to both. When the later
+one always runs it has replaced the other and only that one is linked.
+
 Calls into the standard library and third-party packages produce no edge and when a
 receiver is known to be an outside type no guess is made. Name-only matching is skipped
 for names that builtin types also have (`join`, `items`, `get`, ...), because `x.join()`

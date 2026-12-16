@@ -69,6 +69,15 @@ _BUILTIN_NAMES = frozenset(dir(builtins))
 # assignment-like nodes whose `left` side is written to, not read
 _STORES = {"assignment", "augmented_assignment", "for_statement", "for_in_clause"}
 
+# what is inside one of these may not run
+_CONDITIONAL = {
+    "if_statement",
+    "try_statement",
+    "match_statement",
+    "for_statement",
+    "while_statement",
+}
+
 
 @dataclass(slots=True)
 class _Scope:
@@ -80,6 +89,8 @@ class _Scope:
     variables: dict[str, str | None] = field(default_factory=dict)
     # names bound by def, class or import. the resolver knows about these
     bound: set[str] = field(default_factory=set)
+    # the last import of each name: its line, and whether it may not run
+    imported: dict[str, tuple[int, bool]] = field(default_factory=dict)
     declares_return: bool = False
 
 
@@ -93,6 +104,16 @@ class _Scan:
     attribute_stores: list[Node] = field(default_factory=list)
     returns: list[Node] = field(default_factory=list)
     not_local: set[str] = field(default_factory=set)
+
+
+def _may_not_run(node: Node) -> bool:
+    """Whether a statement sits in an `if`, a `try` or a loop of its own scope."""
+    parent = node.parent
+    while parent is not None and parent.type not in _DEFINITIONS:
+        if parent.type in _CONDITIONAL:
+            return True
+        parent = parent.parent
+    return False
 
 
 def parse_python(source: bytes, module: str, is_package: bool = False) -> ParsedFile:
@@ -149,6 +170,7 @@ class _Extractor:
                     self.out.refs.append(RefDef("attr", scope.index, name, line, type_))
         elif scope.kind != "module" and not scope.declares_return:
             self._infer_return(found.returns, scope)
+        self._import_or_definition(found.nested, scope)
 
         for node in found.nested:
             self._definition(node, scope)
@@ -658,6 +680,23 @@ class _Extractor:
 
     # -- imports -----------------------------------------------------------
 
+    def _import_or_definition(self, definitions: list[Node], scope: _Scope) -> None:
+        """Note the names that can be either an import or a definition made here.
+
+        `try: from ._fast import parse`, then `except ImportError: def parse()`.
+        It depends on the later of the two. One that always runs replaces the
+        other for good, as in an import followed by a plain class of that name.
+        """
+        last: dict[str, tuple[int, bool]] = {}
+        for node in definitions:
+            name = self._text(_definition_of(node).child_by_field_name("name"))
+            if name in scope.imported:
+                last[name] = (node.start_point[0] + 1, _may_not_run(node))
+        for name, defined in last.items():
+            line, conditional = max(defined, scope.imported[name])
+            if conditional:
+                self.out.refs.append(RefDef("either", scope.index, name, line))
+
     def _import(self, node: Node, scope: _Scope) -> None:
         line = node.start_point[0] + 1
         for item in node.children_by_field_name("name"):
@@ -665,6 +704,7 @@ class _Extractor:
             imp = ImportDef(scope.index, module, None, alias, line)
             self.out.imports.append(imp)
             scope.bound.add(imp.bound_name)
+            scope.imported[imp.bound_name] = (line, _may_not_run(node))
 
     def _import_from(self, node: Node, scope: _Scope) -> None:
         line = node.start_point[0] + 1
@@ -693,6 +733,7 @@ class _Extractor:
             imp = ImportDef(scope.index, module, name, alias, line)
             self.out.imports.append(imp)
             scope.bound.add(imp.bound_name)
+            scope.imported[imp.bound_name] = (line, _may_not_run(node))
 
     def _name_and_alias(self, item: Node) -> tuple[str, str | None]:
         if item.type == "aliased_import":

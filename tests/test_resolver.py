@@ -125,6 +125,80 @@ def test_star_import():
     assert graph.calls("other.two") == {("pkg.impl.work", "high")}
 
 
+def test_fallback_for_a_failed_import_does_not_hide_what_was_imported():
+    graph = build_graph(
+        {
+            "pkg/__init__.py": """
+                try:
+                    from ._main import main
+                except ImportError:
+                    def main():
+                        pass
+            """,
+            "pkg/_main.py": """
+                def main():
+                    pass
+            """,
+            "through_package.py": """
+                import pkg
+
+                def run():
+                    pkg.main()
+
+                def mention():
+                    return [pkg.main]
+            """,
+            "by_name.py": """
+                from pkg import main
+
+                def run():
+                    main()
+            """,
+            "direct.py": """
+                from pkg._main import main
+
+                def run():
+                    main()
+            """,
+        }
+    )
+
+    both = {("pkg.main", "high"), ("pkg._main.main", "high")}
+    assert graph.calls("through_package.run") == both
+    assert graph.calls("by_name.run") == both
+    assert ("references", "through_package.mention", "pkg._main.main", "high") in graph.edges
+    # whoever skips the package never gets the fallback
+    assert graph.calls("direct.run") == {("pkg._main.main", "high")}
+
+
+def test_definition_that_replaces_an_import_for_good_is_the_only_target():
+    graph = build_graph(
+        {
+            "base.py": """
+                class Form:
+                    pass
+            """,
+            "app.py": """
+                from base import Form
+
+                class Page:
+                    form = Form
+
+                class Form:
+                    pass
+            """,
+            "user.py": """
+                from app import Form
+
+                def run():
+                    Form()
+            """,
+        }
+    )
+
+    assert graph.calls("user.run") == {("app.Form", "high")}
+
+
 def test_import_inside_a_function_only_applies_there():
     graph = build_graph(
         {

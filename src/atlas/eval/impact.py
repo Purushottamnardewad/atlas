@@ -251,6 +251,57 @@ def tally(
     return out
 
 
+# decorators that turn a method into something read like an attribute
+_READ_AS_ATTRIBUTE = {"property", "cached_property", "getter", "setter", "deleter"}
+
+# in the order they are reported
+DECORATION_GROUPS = ("plain functions", "plain methods", "properties", "other decorated")
+
+
+def decoration_groups(
+    conn: psycopg.Connection, repo_id: int, targets: list[Target]
+) -> list[str | None]:
+    """Which of DECORATION_GROUPS each target is in. None for classes and types.
+
+    Read from the source. The stored references leave out a decorator that is
+    kept in a variable, `csrf_protect_m = method_decorator(csrf_protect)`.
+    """
+    root = Path(conn.execute("select root_path from repos where id = %s", (repo_id,)).fetchone()[0])
+    lines_of: dict[str, list[str]] = {}
+    out: list[str | None] = []
+    for target in targets:
+        if target.kind not in ("function", "method"):
+            out.append(None)
+            continue
+        # a symbol starts at its first decorator and a target's line is its def.
+        # a property's getter and setter share a name, the line tells them apart
+        row = conn.execute(
+            """
+            select s.start_line from symbols s join files f on f.id = s.file_id
+            where s.repo_id = %s and s.qualified_name = %s and f.path = %s
+              and %s between s.start_line and s.end_line
+            order by s.id limit 1
+            """,
+            (repo_id, target.symbol, target.path, target.line),
+        ).fetchone()
+        if target.path not in lines_of:
+            lines_of[target.path] = (root / target.path).read_text().splitlines()
+        above = lines_of[target.path][(row[0] if row else target.line) - 1 : target.line]
+        # `@functools.cached_property` and `@size.setter`: the last part says what it is
+        names = {
+            match.group(1).rsplit(".", 1)[-1]
+            for line in above
+            if (match := re.match(r"\s*@\s*([\w.]+)", line))
+        }
+        if names & _READ_AS_ATTRIBUTE:
+            out.append("properties")
+        elif names:
+            out.append("other decorated")
+        else:
+            out.append(f"plain {target.kind}s")
+    return out
+
+
 def precision_recall(
     tallies: list[Tally], resamples: int = 1000, seed: int = 0
 ) -> tuple[Estimate, Estimate]:

@@ -862,3 +862,54 @@ def test_return_type_inferred_when_every_return_builds_the_same_thing():
         # the annotation wins over the body, even one we can't place
         ("pkg.mod.Query.declared", "int", None),
     ]
+
+
+def test_names_that_are_either_imported_or_defined():
+    parsed = parse(
+        """
+        from fast import replaced, also_replaced
+        import sys
+
+        try:
+            from fast import fallback
+        except ImportError:
+            def fallback():
+                pass
+
+        if sys.platform == "win32":
+            def by_platform():
+                pass
+        else:
+            from fast import by_platform
+
+        def speed_up():
+            pass
+
+        try:
+            from fast import speed_up
+        except ImportError:
+            pass
+
+        def replaced():
+            pass
+
+        class also_replaced:
+            try:
+                from fast import inner
+            except ImportError:
+                @staticmethod
+                def inner():
+                    pass
+
+        if sys.argv:
+            def never_imported():
+                pass
+        """
+    )
+
+    assert sorted(calls(parsed, "either")) == [
+        ("pkg.mod", "by_platform", None),
+        ("pkg.mod", "fallback", None),
+        ("pkg.mod", "speed_up", None),
+        ("pkg.mod.also_replaced", "inner", None),
+    ]

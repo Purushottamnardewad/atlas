@@ -51,7 +51,7 @@ class ImportDef:
 
 @dataclass(slots=True)
 class RefDef:
-    kind: str  # call | decorator | inherit | use | attr | returns
+    kind: str  # call | decorator | inherit | use | attr | returns | either
     scope: int
     expr: str
     line: int

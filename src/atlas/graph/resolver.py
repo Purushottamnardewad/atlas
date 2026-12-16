@@ -231,10 +231,14 @@ class Resolver:
         # the reference ended on an attribute, and what came back is the class
         # of the value it holds, not something the text names
         self._held = False
+        # (scope id, name) -> what an import binds that name to, when it may be
+        # that or the definition next to it. filled in run()
+        self.imported_twins: dict[tuple[int, str], SymbolRow] = {}
         # class id -> the classes that extend or implement it. filled in run()
         self.subtypes: dict[int, list[SymbolRow]] = defaultdict(list)
 
     def run(self) -> Resolution:
+        self._find_imported_twins()
         self._resolve_imports()
         # bases first, method lookup on self/super needs them
         for ref in self.refs:
@@ -254,6 +258,23 @@ class Resolver:
         return Resolution(edges, self._outcomes)
 
     # -- imports and bases ---------------------------------------------------
+
+    def _find_imported_twins(self) -> None:
+        """Names that are either imported or defined here, depending on the run.
+
+        `try: from ._fast import parse`, then `except ImportError: def parse()`.
+        Lookup finds the one defined here, but which of the two a caller gets is
+        only known at runtime, so whatever depends on one depends on the other.
+        """
+        for ref in self.refs:
+            if ref.kind != "either":
+                continue
+            bound = self.bindings.get(ref.scope_id, {}).get(ref.expr)
+            if bound is None:
+                continue
+            twin = self._resolve_dotted(bound, self.by_id[ref.scope_id].file_id)
+            if isinstance(twin, SymbolRow) and twin.kind != "module":
+                self.imported_twins[(ref.scope_id, ref.expr)] = twin
 
     def _resolve_imports(self) -> None:
         for imp in self.imports:
@@ -746,8 +767,13 @@ class Resolver:
 
     def _add(self, kind: str, src: int, dst: int, line: int, confidence: str) -> None:
         target = self.by_id[dst]
+        key = (target.parent_id, target.name)
         # a name defined more than once in a scope is one thing to whoever uses
         # it. `obj.value` depends on the property, getter and setter alike
-        for definition in self.definitions.get((target.parent_id, target.name)) or [target]:
+        same_name = list(self.definitions.get(key) or [target])
+        twin = self.imported_twins.get(key)
+        if twin is not None:
+            same_name += self.definitions.get((twin.parent_id, twin.name)) or [twin]
+        for definition in same_name:
             if definition.id != src or definition.id == dst:
                 self._edges.add(Edge(kind, src, definition.id, line, confidence))

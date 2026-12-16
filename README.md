@@ -83,7 +83,7 @@ matching it.
 | Questions about features Django doesn't have, declined | 40 of 40 with Opus 5.5 |
 | First-draft citations pointing at a line the model wasn't shown | 1 of 919 |
 | Statements a second model found fully backed by their cited lines | 80.9%. Partly 19.1%, not backed 0% |
-| Python dependents, against jedi | finds 92 to 94%. 96 to 99% of what it reports is confirmed |
+| Python dependents, against jedi | finds 92 to 95%. 96 to 99% of what it reports is confirmed |
 | One answer with Sonnet 5.5 | $0.036 and 8.9 seconds |
 
 With 64 and 90 questions the 95% intervals are wide. They are in

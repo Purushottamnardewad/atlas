@@ -289,17 +289,16 @@ is known about `x`, linked to a method of that name because at most three in the
 repository have it. That is why `impact` leaves `low` edges out unless asked and with them out
 precision is 0.96 and 0.99.
 
-What is missed (5% of dependents with every edge counted, 6 to 8% at the default
+What is missed (5% of dependents with every edge counted, 5 to 8% at the default
 setting) is mostly method calls where the receiver's type is not written anywhere Atlas
-reads. Method recall is 0.88 and 0.90, against 0.93 to 1.00 for functions and classes.
+reads. Method recall is 0.88 and 0.90, against 0.99 to 1.00 for functions and classes.
 
 Decorators are not part of this. Split by what is above the `def`, at the default setting
 and on both repositories together: plain functions 100% of dependents found, plain
-methods 86%, properties 79% and other decorated functions and methods 93% (39 targets,
-with every miss on one click command). A property is the worst case because it is read as
-`obj.name` with no call and nothing says what `obj` is. Code that is only reached at
-runtime, such as a signal handler, has no caller in the source and is not in the graph
-at all.
+methods 86%, properties 79% and other decorated functions and methods 100% (39 targets). A
+property is the worst case because it is read as `obj.name` with no call and nothing says
+what `obj` is. Code that is only reached at runtime, such as a signal handler, has no
+caller in the source and is not in the graph at all.
 
 ### TypeScript: callbacks
 

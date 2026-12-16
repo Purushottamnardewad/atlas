@@ -382,6 +382,92 @@ def test_impact_gold_and_score_commands(shop, cli_db, tmp_path):
     assert any(line.startswith("functions      4  precision 1.00  recall 1.00") for line in lines)
 
 
+@pytest.mark.db
+def test_scores_split_by_decorator(cli_db, tmp_path):
+    root = write_repo(
+        tmp_path / "shop",
+        {
+            "shop.py": """
+                import functools
+
+                class Cart:
+                    @property
+                    def size(self):
+                        return 1
+
+                    @size.setter
+                    def size(self, value):
+                        pass
+
+                    @functools.cached_property
+                    def total(self):
+                        return 2
+
+                    @staticmethod
+                    def empty():
+                        pass
+
+                    def clear(self):
+                        pass
+
+                @functools.lru_cache(maxsize=1)
+                def rate():
+                    return 3
+
+                def use():
+                    rate()
+                    Cart.empty()
+
+                keep = functools.wraps(use)
+
+                @keep
+                def kept():
+                    pass
+            """
+        },
+    )
+    commit = commit_all(root, "first")
+    index_repo(cli_db, root)
+
+    def target(symbol: str, line: int, kind: str, *dependents: str) -> dict:
+        return {
+            "symbol": f"shop.{symbol}",
+            "path": "shop.py",
+            "line": line,
+            "kind": kind,
+            "dependents": list(dependents),
+        }
+
+    directory = write_impact_benchmark(
+        tmp_path / "bench",
+        commit,
+        [
+            target("Cart", 3, "class"),
+            target("Cart.size", 5, "method"),
+            target("Cart.size", 9, "method"),
+            target("Cart.total", 13, "method"),
+            target("Cart.empty", 17, "method", "shop.use"),
+            target("Cart.clear", 20, "method"),
+            target("rate", 24, "function", "shop.use", "gone"),
+            target("use", 27, "function"),
+            # the decorator is a variable, which is not stored as a reference
+            target("kept", 34, "function"),
+        ],
+    )
+
+    result = runner.invoke(app, ["eval", "impact", str(directory), "--by-decorator"])
+
+    assert result.exit_code == 0, result.output
+    lines = [" ".join(line.split()) for line in result.output.splitlines()]
+    assert lines == [
+        "shop: functions and methods by decorator, high + medium edges",
+        "plain functions 1 precision 0.00 (0 of 1) recall - (0 of 0)",
+        "plain methods 1 precision - (0 of 0) recall - (0 of 0)",
+        "properties 3 precision - (0 of 0) recall - (0 of 0)",
+        "other decorated 3 precision 1.00 (2 of 2) recall 0.67 (2 of 3)",
+    ]
+
+
 needs_typescript_tool = pytest.mark.skipif(
     not (impact_eval.TS_TOOL / "node_modules").is_dir(),
     reason="run `npm ci` in benchmarks/tools/ts-references to try this",

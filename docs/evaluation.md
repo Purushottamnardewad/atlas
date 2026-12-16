@@ -113,17 +113,17 @@ The graph was built up in steps, each switched on in turn:
 | | httpx precision | httpx recall | Django precision | Django recall |
 |---|---|---|---|---|
 | calls, imports, inheritance | 0.88 | 0.64 | 0.82 | 0.84 |
-| + references that aren't calls | 0.91 | 0.93 | 0.84 | 0.94 |
-| + instance attribute types | 0.91 | 0.94 | 0.84 | 0.95 |
-| + return types | 0.91 | 0.95 | 0.84 | 0.95 |
+| + references that aren't calls | 0.91 | 0.94 | 0.84 | 0.94 |
+| + instance attribute types | 0.91 | 0.95 | 0.84 | 0.95 |
+| + return types | 0.91 | 0.96 | 0.84 | 0.95 |
 
 And the final graph by how sure the edges are, with 95% intervals:
 
 | Edges counted | httpx precision | httpx recall | Django precision | Django recall |
 |---|---|---|---|---|
-| `high` | 1.00 [1.00, 1.00] | 0.68 [0.56, 0.77] | 1.00 [0.99, 1.00] | 0.59 [0.45, 0.75] |
-| `high` + `medium` | 0.96 [0.91, 0.98] | 0.94 [0.92, 0.97] | 0.99 [0.99, 1.00] | 0.92 [0.85, 0.96] |
-| all | 0.91 [0.85, 0.96] | 0.95 [0.93, 0.97] | 0.84 [0.69, 0.96] | 0.95 [0.92, 0.98] |
+| `high` | 1.00 [1.00, 1.00] | 0.68 [0.56, 0.78] | 1.00 [0.99, 1.00] | 0.59 [0.45, 0.75] |
+| `high` + `medium` | 0.96 [0.91, 0.98] | 0.95 [0.93, 0.97] | 0.99 [0.99, 1.00] | 0.92 [0.85, 0.96] |
+| all | 0.91 [0.85, 0.96] | 0.96 [0.93, 0.97] | 0.84 [0.69, 0.96] | 0.95 [0.92, 0.98] |
 
 What this says:
 
@@ -132,10 +132,10 @@ What this says:
   method. Adding them is worth far more than either kind of type inference. httpx gains
   more because it is fully annotated and every annotation is a reference.
 - **`high` + `medium` is the setting to trust**: nearly everything it reports is
-  confirmed and it finds 92 to 94% of what jedi finds. It is the default for `impact`.
+  confirmed and it finds 92 to 95% of what jedi finds. It is the default for `impact`.
 - **Name-only matches buy one to three points of recall and cost precision**, on Django
   especially, where one popular method name can add dozens of wrong callers.
-- **Methods are where it is weakest** (recall 0.88 and 0.90, against 0.93 to 1.00 for
+- **Methods are where it is weakest** (recall 0.88 and 0.90, against 0.99 to 1.00 for
   functions and classes), because a method call needs the receiver's type.
 
 Precision here is a lower bound, because jedi misses things too. I read a random sample
@@ -162,20 +162,29 @@ repositories together, 630 functions and methods:
 | plain functions | 123 | 397 of 398 (1.00) | 1.00 |
 | plain methods | 365 | 1,059 of 1,231 (0.86) | 0.92 |
 | properties and cached properties | 103 | 405 of 512 (0.79) | 0.96 |
-| other decorated functions and methods | 39 | 145 of 156 (0.93) | 0.96 |
+| other decorated functions and methods | 39 | 156 of 156 (1.00) | 0.96 |
 
 - **A decorator on its own costs nothing.** A function under `@classmethod`,
   `@staticmethod`, `@contextmanager`, `@register.filter` or `@click.command` is still
-  found by its name. All 11 misses in that group belong to one function, httpx's click
-  command `main`, which the tests hand to click's runner as `httpx.main`.
+  found by its name. The first run of this split found 145 of 156 and all 11 misses were
+  one function, httpx's click command `main`. The decorator was not the reason. `main` is
+  imported in a `try` and defined again in the `except ImportError` and every use was
+  linked to the fallback. Such a name is now linked to both.
 - **Properties are the weak ones.** A property is read as `response.status_code` with
   no call, so finding it needs the receiver's type just as a method call does.
 - **This says nothing about calls made only at runtime.** A signal handler or a
   function looked up in a registry has no caller in the source. jedi does not see those
   either so they are in neither list.
 
-39 targets is a small group so read 0.93 as "no sign of a problem", not as a measurement
-to two digits.
+39 targets is a small group so read 1.00 as "no sign of a problem", not as a promise. The
+one bug it had was found on these same targets.
+
+```bash
+uv run atlas eval impact benchmarks/httpx --by-decorator
+uv run atlas eval impact benchmarks/django-5.1 --by-decorator
+```
+
+Each prints its counts and the table above is the two added up.
 
 ```bash
 uv run atlas eval impact benchmarks/httpx
