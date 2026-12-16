@@ -152,6 +152,31 @@ the popular third and what was left looked like 0.96 precision and 0.99 recall. 
 limits are lifted in `atlas eval impact-gold` and skipped symbols are now reported
 instead of dropped.
 
+### Decorated targets
+
+The same check at the default setting, split by what is written above the `def`. Both
+repositories together, 630 functions and methods:
+
+| Target | targets | dependents found | precision |
+|---|---|---|---|
+| plain functions | 123 | 397 of 398 (1.00) | 1.00 |
+| plain methods | 365 | 1,059 of 1,231 (0.86) | 0.92 |
+| properties and cached properties | 103 | 405 of 512 (0.79) | 0.96 |
+| other decorated functions and methods | 39 | 145 of 156 (0.93) | 0.96 |
+
+- **A decorator on its own costs nothing.** A function under `@classmethod`,
+  `@staticmethod`, `@contextmanager`, `@register.filter` or `@click.command` is still
+  found by its name. All 11 misses in that group belong to one function, httpx's click
+  command `main`, which the tests hand to click's runner as `httpx.main`.
+- **Properties are the weak ones.** A property is read as `response.status_code` with
+  no call, so finding it needs the receiver's type just as a method call does.
+- **This says nothing about calls made only at runtime.** A signal handler or a
+  function looked up in a registry has no caller in the source. jedi does not see those
+  either so they are in neither list.
+
+39 targets is a small group so read 0.93 as "no sign of a problem", not as a measurement
+to two digits.
+
 ```bash
 uv run atlas eval impact benchmarks/httpx
 uv run atlas eval impact benchmarks/django-5.1
